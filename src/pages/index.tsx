@@ -36,12 +36,12 @@ export default function Landing() {
         <main className="mx-auto grid max-w-6xl items-center gap-14 px-6 pb-20 pt-8 md:grid-cols-[1.05fr_1fr] md:pt-16">
           <section className="animate-rise">
             <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-secondary px-3 py-1 text-xs font-medium text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Group plans without the group chat
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Group plans, actually planned
             </p>
             <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
-              Plan the outing,
+              It's time the trip
               <br />
-              <span className="text-primary">not the argument.</span>
+              <span className="text-primary">made it out of the group chat.</span>
             </h1>
             <p className="mt-6 max-w-lg text-lg text-muted-foreground">
               Start a plan, share the link, and everyone pitches ideas and votes in real time. Huddle
