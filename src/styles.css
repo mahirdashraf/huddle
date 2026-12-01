@@ -164,7 +164,7 @@
   }
 
   body {
-    font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Inter', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -232,3 +232,8 @@
     touch-action: manipulation;
   }
 }
+
+/* Huddle display type + small motion helpers */
+.font-display { font-family: 'Fraunces', Georgia, serif; letter-spacing: -0.01em; }
+@keyframes huddle-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.animate-rise { animation: huddle-rise 0.45s ease-out both; }

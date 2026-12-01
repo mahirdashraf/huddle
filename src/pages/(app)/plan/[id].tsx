@@ -9,7 +9,21 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
 import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
-import { CloudSun, ExternalLink, Link2, Search, Sparkles, ThumbsUp, Trash2 } from 'lucide-react'
+import {
+  Cloud,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
+  Crown,
+  ExternalLink,
+  Link2,
+  Search,
+  Sparkles,
+  Sun,
+  ThumbsUp,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react'
 import { Badge, Button, Input, Textarea, useToast } from '@/components/ui'
 import { callAction } from '@/lib/callAction'
 import type { WeatherSummary } from '../../../actions'
@@ -41,6 +55,8 @@ interface Vote {
 
 type Busy = null | 'weather' | 'search' | 'itinerary'
 
+const AVATAR_COLORS = ['#f4a261', '#e76f51', '#2a9d8f', '#8ab17d', '#9b5de5', '#f15bb5', '#00bbf9', '#e9c46a']
+
 export default function PlanPage() {
   const { id } = useParams<{ id: string }>()
   const { isSignedIn, user, isLoaded } = useAuthProfileReady({ requireUser: true })
@@ -50,7 +66,7 @@ export default function PlanPage() {
   if (!isSignedIn || !user) {
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-24 text-center">
-        <h1 className="text-2xl font-semibold">You've been invited to a plan</h1>
+        <h1 className="font-display text-3xl font-bold">You've been invited to a plan</h1>
         <p className="text-muted-foreground">Sign in to see the ideas and vote.</p>
         <Button onClick={() => setShowAuth(true)}>Sign in</Button>
         <p className="max-w-sm text-xs text-muted-foreground">{SIGN_IN_HINT}</p>
@@ -77,18 +93,22 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
   const plan = plansQ.records.find((r) => r.recordId === planId)
 
-  const ranked = useMemo(() => {
+  const { ranked, maxVotes, people } = useMemo(() => {
     const byIdea = new Map<string, { count: number; names: string[]; mine: string | null }>()
+    const names = new Set<string>()
     for (const v of votesQ.records) {
       const entry = byIdea.get(v.data.ideaId) ?? { count: 0, names: [], mine: null }
       entry.count++
       entry.names.push(v.data.voterName)
+      names.add(v.data.voterName)
       if (v.createdBy === userId) entry.mine = v.recordId
       byIdea.set(v.data.ideaId, entry)
     }
-    return ideasQ.records
+    for (const i of ideasQ.records) if (i.data.source === 'member') names.add(i.data.authorName)
+    const list = ideasQ.records
       .map((r) => ({ record: r, votes: byIdea.get(r.recordId) ?? { count: 0, names: [], mine: null } }))
       .sort((a, b) => b.votes.count - a.votes.count)
+    return { ranked: list, maxVotes: Math.max(1, ...list.map((x) => x.votes.count)), people: [...names] }
   }, [ideasQ.records, votesQ.records, userId])
 
   async function run(kind: Exclude<Busy, null>, name: string, okMessage: (d: Record<string, unknown>) => string) {
@@ -121,26 +141,51 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   }
 
   const weather = parseWeather(plan.data.weather)
+  const topId = ranked[0] && ranked[0].votes.count > 0 ? ranked[0].record.recordId : null
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold" data-testid="plan-title">{plan.data.title}</h1>
-          <p className="mt-1 text-muted-foreground">
-            {plan.data.city} · {formatDate(plan.data.date)}
-            {plan.data.vibe ? ` · ${plan.data.vibe}` : ''} · hosted by {plan.data.hostName}
-          </p>
+    <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-6 sm:px-6">
+      <header className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary via-[#e8590c] to-[#f59f00] p-6 text-primary-foreground shadow-xl shadow-primary/20 sm:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-white/10" />
+        <div className="relative flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest opacity-80">
+              {formatDate(plan.data.date)} · {plan.data.city}
+            </p>
+            <h1 className="font-display mt-1 text-4xl font-bold sm:text-5xl" data-testid="plan-title">
+              {plan.data.title}
+            </h1>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              {plan.data.vibe && <span className="rounded-full bg-white/20 px-3 py-1">{plan.data.vibe}</span>}
+              <span className="rounded-full bg-white/20 px-3 py-1">hosted by {plan.data.hostName}</span>
+              {weather?.available && (
+                <span className="rounded-full bg-white/20 px-3 py-1">
+                  {weather.high}° / {weather.low}°F
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-3">
+            {people.length > 0 && (
+              <div className="flex items-center gap-2">
+                <AvatarStack names={people} ring="border-[#e8590c]" />
+                <span className="text-xs opacity-90">{people.length} in the huddle</span>
+              </div>
+            )}
+            <Button onClick={copyInvite} className="bg-white text-primary hover:bg-white/90">
+              <Link2 className="mr-2 h-4 w-4" /> Copy invite link
+            </Button>
+          </div>
         </div>
-        <Button variant="outline" onClick={copyInvite}>
-          <Link2 className="mr-2 h-4 w-4" /> Copy invite link
-        </Button>
       </header>
 
-      <div className="grid gap-8 md:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-8 lg:grid-cols-[1.45fr_1fr]">
         <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">Ideas ({ranked.length})</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl font-bold">
+              Ideas <span className="text-muted-foreground">{ranked.length}</span>
+            </h2>
             <Button
               variant="outline"
               size="sm"
@@ -148,7 +193,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
               onClick={() => run('search', 'suggestPlaces', (d) => `Added ${d.added ?? 0} places from the web`)}
             >
               <Search className="mr-2 h-4 w-4" />
-              {busy === 'search' ? 'Searching…' : `Find places in ${plan.data.city}`}
+              {busy === 'search' ? 'Searching the web…' : `Find places in ${plan.data.city}`}
             </Button>
           </div>
 
@@ -159,83 +204,107 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             }
           />
 
-          {ranked.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              No ideas yet. Pitch one above, or let web search find some.
-            </p>
+          {busy === 'search' && <SkeletonRows />}
+
+          {ranked.length === 0 && busy !== 'search' && (
+            <div className="rounded-2xl border-2 border-dashed border-border p-10 text-center">
+              <p className="font-display text-lg font-bold">Nothing on the table yet</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Pitch an idea above, or let Huddle search {plan.data.city} for you.
+              </p>
+            </div>
           )}
 
           <ul className="flex flex-col gap-3" data-testid="idea-list">
-            {ranked.map(({ record, votes }) => (
-              <li key={record.recordId} className="flex gap-3 rounded-lg border border-border bg-card p-4">
-                <button
-                  type="button"
-                  onClick={() => toggleVote(record.recordId, votes.mine)}
-                  disabled={!voteMut.ready}
-                  aria-pressed={!!votes.mine}
-                  aria-label={votes.mine ? 'Remove your vote' : 'Vote for this idea'}
-                  className={`flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-md border text-sm transition-colors ${
-                    votes.mine
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border hover:bg-accent'
+            {ranked.map(({ record, votes }, index) => {
+              const isTop = record.recordId === topId
+              return (
+                <li
+                  key={record.recordId}
+                  className={`animate-rise group relative overflow-hidden rounded-2xl border bg-card p-4 transition-shadow hover:shadow-md ${
+                    isTop ? 'border-primary shadow-md shadow-primary/10' : 'border-border'
                   }`}
                 >
-                  <ThumbsUp className="h-4 w-4" />
-                  <span className="font-semibold">{votes.count}</span>
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{record.data.title}</span>
-                    {record.data.source === 'search' && <Badge variant="secondary">from web</Badge>}
-                    {record.data.url && (
-                      <a href={record.data.url} target="_blank" rel="noreferrer noopener" className="text-muted-foreground hover:text-foreground" aria-label="Open link">
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                  <div className="flex gap-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleVote(record.recordId, votes.mine)}
+                      disabled={!voteMut.ready}
+                      aria-pressed={!!votes.mine}
+                      aria-label={votes.mine ? 'Remove your vote' : 'Vote for this idea'}
+                      className={`flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-xl border-2 text-sm transition-all active:scale-95 ${
+                        votes.mine
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border hover:border-primary hover:text-primary'
+                      }`}
+                    >
+                      <ThumbsUp className="h-4 w-4" />
+                      <span className="text-lg font-bold leading-none">{votes.count}</span>
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-muted-foreground">#{index + 1}</span>
+                        <span className="font-semibold">{record.data.title}</span>
+                        {isTop && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
+                            <Crown className="h-3 w-3" /> Top pick
+                          </span>
+                        )}
+                        {record.data.source === 'search' && <Badge variant="secondary">from web</Badge>}
+                        {record.data.url && (
+                          <a
+                            href={record.data.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="text-muted-foreground hover:text-primary"
+                            aria-label="Open link"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                      </div>
+                      {record.data.note && (
+                        <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{record.data.note}</p>
+                      )}
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all duration-500"
+                          style={{ width: `${(votes.count / maxVotes) * 100}%` }}
+                        />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span>by {record.data.authorName}</span>
+                        {votes.names.length > 0 && <AvatarStack names={votes.names} ring="border-card" small />}
+                      </div>
+                    </div>
+                    {record.createdBy === userId && (
+                      <button
+                        type="button"
+                        onClick={() => void ideaMut.remove(record.recordId)}
+                        className="self-start text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                        aria-label="Delete idea"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     )}
                   </div>
-                  {record.data.note && <p className="mt-1 text-sm text-muted-foreground">{record.data.note}</p>}
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    by {record.data.authorName}
-                    {votes.names.length > 0 && ` · voted: ${votes.names.join(', ')}`}
-                  </p>
-                </div>
-                {record.createdBy === userId && (
-                  <button
-                    type="button"
-                    onClick={() => void ideaMut.remove(record.recordId)}
-                    className="self-start text-muted-foreground hover:text-destructive"
-                    aria-label="Delete idea"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         </section>
 
-        <aside className="flex flex-col gap-6">
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-semibold">
-                <CloudSun className="h-4 w-4" /> Weather
-              </h2>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null}
-                onClick={() => run('weather', 'fetchWeather', () => 'Forecast updated')}
-              >
-                {busy === 'weather' ? 'Checking…' : weather ? 'Refresh' : 'Check forecast'}
-              </Button>
-            </div>
-            <WeatherBlock weather={weather} />
-          </div>
+        <aside className="flex flex-col gap-6 lg:sticky lg:top-6 lg:self-start">
+          <WeatherCard
+            weather={weather}
+            busy={busy}
+            onRefresh={() => run('weather', 'fetchWeather', () => 'Forecast updated')}
+          />
 
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-semibold">
-                <Sparkles className="h-4 w-4" /> Itinerary
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display flex items-center gap-2 text-xl font-bold">
+                <Sparkles className="h-5 w-5 text-primary" /> The plan
               </h2>
               <Button
                 size="sm"
@@ -245,13 +314,14 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                 {busy === 'itinerary' ? 'Drafting…' : plan.data.itinerary ? 'Redraft' : 'Draft from votes'}
               </Button>
             </div>
-            {plan.data.itinerary ? (
-              <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed" data-testid="itinerary">
-                {plan.data.itinerary}
-              </pre>
+            {busy === 'itinerary' ? (
+              <SkeletonRows />
+            ) : plan.data.itinerary ? (
+              <Itinerary text={plan.data.itinerary} />
             ) : (
               <p className="text-sm text-muted-foreground">
-                Vote on ideas, check the forecast, then let AI turn the top picks into a schedule.
+                Vote on ideas and check the forecast, then let AI turn the group's top picks into a
+                schedule that works around the weather.
               </p>
             )}
           </div>
@@ -261,9 +331,33 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   )
 }
 
+function AvatarStack({ names, ring, small }: { names: string[]; ring: string; small?: boolean }) {
+  const shown = names.slice(0, 5)
+  const size = small ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs'
+  return (
+    <span className="flex -space-x-2" title={names.join(', ')}>
+      {shown.map((n, i) => (
+        <span
+          key={`${n}-${i}`}
+          className={`flex items-center justify-center rounded-full border-2 font-semibold text-white ${size} ${ring}`}
+          style={{ backgroundColor: colorFor(n) }}
+        >
+          {initials(n)}
+        </span>
+      ))}
+      {names.length > shown.length && (
+        <span className={`flex items-center justify-center rounded-full border-2 bg-muted font-semibold text-foreground ${size} ${ring}`}>
+          +{names.length - shown.length}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function AddIdeaForm({ disabled, onAdd }: { disabled: boolean; onAdd: (title: string, note: string) => unknown }) {
   const [title, setTitle] = useState('')
   const [note, setNote] = useState('')
+  const [open, setOpen] = useState(false)
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -271,38 +365,146 @@ function AddIdeaForm({ disabled, onAdd }: { disabled: boolean; onAdd: (title: st
     onAdd(title.trim(), note.trim())
     setTitle('')
     setNote('')
+    setOpen(false)
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-testid="add-idea-form">
-      <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Pitch an idea, e.g. Ponce City Market rooftop" maxLength={120} />
-      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (optional)" rows={2} maxLength={280} />
-      <Button type="submit" size="sm" className="self-end" disabled={disabled || !title.trim()}>
-        Add idea
-      </Button>
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm"
+      data-testid="add-idea-form"
+    >
+      <div className="flex gap-2">
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onFocus={() => setOpen(true)}
+          placeholder="Pitch an idea, e.g. Ponce City Market rooftop"
+          maxLength={120}
+        />
+        <Button type="submit" disabled={disabled || !title.trim()}>
+          Add
+        </Button>
+      </div>
+      {open && (
+        <Textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Sell it to the group (optional)"
+          rows={2}
+          maxLength={280}
+        />
+      )}
     </form>
   )
 }
 
-function WeatherBlock({ weather }: { weather: WeatherSummary | null }) {
-  if (!weather) return <p className="text-sm text-muted-foreground">No forecast yet.</p>
-  if (!weather.available) return <p className="text-sm text-muted-foreground">{weather.reason}</p>
+function WeatherCard({
+  weather,
+  busy,
+  onRefresh,
+}: {
+  weather: WeatherSummary | null
+  busy: Busy
+  onRefresh: () => void
+}) {
+  const look = weatherLook(weather)
+  const Icon = look.icon
   return (
-    <div className="text-sm">
-      <p className="text-2xl font-semibold">
-        {weather.high}° <span className="text-base font-normal text-muted-foreground">/ {weather.low}°F</span>
-      </p>
-      <p className="mb-3 capitalize text-muted-foreground">{weather.conditions?.join(', ')}</p>
-      <ul className="grid grid-cols-4 gap-2 text-center text-xs">
-        {weather.hourly?.map((h) => (
-          <li key={h.time} className="rounded bg-muted p-1.5">
-            <div className="text-muted-foreground">{h.time} UTC</div>
-            <div className="font-medium">{h.temp}°</div>
-          </li>
-        ))}
-      </ul>
+    <div className={`overflow-hidden rounded-2xl p-5 shadow-sm ${look.className}`}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-xl font-bold">Weather</h2>
+        <Button size="sm" variant="ghost" className="hover:bg-white/30" disabled={busy !== null} onClick={onRefresh}>
+          {busy === 'weather' ? 'Checking…' : weather ? 'Refresh' : 'Check forecast'}
+        </Button>
+      </div>
+      {!weather && <p className="mt-2 text-sm opacity-80">Pull the forecast for the day so the plan can work around it.</p>}
+      {weather && !weather.available && <p className="mt-2 text-sm opacity-80">{weather.reason}</p>}
+      {weather?.available && (
+        <>
+          <div className="mt-2 flex items-center gap-4">
+            <Icon className="h-14 w-14" strokeWidth={1.5} />
+            <div>
+              <p className="text-4xl font-bold leading-none">
+                {weather.high}°<span className="text-xl font-medium opacity-70"> / {weather.low}°F</span>
+              </p>
+              <p className="mt-1 capitalize opacity-80">{weather.conditions?.join(', ')}</p>
+            </div>
+          </div>
+          <ul className="mt-4 flex gap-2 overflow-x-auto pb-1 text-center text-xs">
+            {weather.hourly?.map((h) => (
+              <li key={h.time} className="min-w-14 rounded-xl bg-white/40 px-2 py-2">
+                <div className="opacity-70">{h.time}</div>
+                <div className="text-sm font-semibold">{h.temp}°</div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[10px] opacity-60">Times in UTC</p>
+        </>
+      )}
     </div>
   )
+}
+
+function Itinerary({ text }: { text: string }) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const stops = lines.filter((l) => /^\d{1,2}:\d{2}/.test(l))
+  const notes = lines.filter((l) => !/^\d{1,2}:\d{2}/.test(l))
+  if (stops.length === 0) {
+    return <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed" data-testid="itinerary">{text}</pre>
+  }
+  return (
+    <div data-testid="itinerary">
+      <ol className="relative ml-2 border-l-2 border-secondary">
+        {stops.map((line, i) => {
+          const [time, activity, ...why] = line.split(/\s+[-–—]\s+/)
+          return (
+            <li key={i} className="animate-rise mb-5 ml-5 last:mb-0" style={{ animationDelay: `${i * 70}ms` }}>
+              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 border-card bg-primary" />
+              <p className="text-xs font-bold text-primary">{time}</p>
+              <p className="font-semibold">{activity ?? line}</p>
+              {why.length > 0 && <p className="text-sm text-muted-foreground">{why.join(' - ')}</p>}
+            </li>
+          )
+        })}
+      </ol>
+      {notes.map((n, i) => (
+        <p key={i} className="mt-4 rounded-xl bg-muted p-3 text-sm text-muted-foreground">
+          {n}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function SkeletonRows() {
+  return (
+    <div className="flex flex-col gap-3" aria-busy="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
+      ))}
+    </div>
+  )
+}
+
+function weatherLook(weather: WeatherSummary | null): { icon: LucideIcon; className: string } {
+  const text = weather?.available ? (weather.conditions ?? []).join(' ') : ''
+  if (/snow/.test(text)) return { icon: CloudSnow, className: 'bg-gradient-to-br from-sky-100 to-indigo-200 text-indigo-950' }
+  if (/rain|drizzle|thunder/.test(text)) return { icon: CloudRain, className: 'bg-gradient-to-br from-slate-200 to-sky-300 text-slate-900' }
+  if (/clear/.test(text)) return { icon: Sun, className: 'bg-gradient-to-br from-amber-100 to-orange-200 text-amber-950' }
+  if (/cloud/.test(text)) return { icon: Cloud, className: 'bg-gradient-to-br from-slate-100 to-slate-300 text-slate-900' }
+  return { icon: CloudSun, className: 'bg-gradient-to-br from-amber-50 to-sky-100 text-slate-900' }
+}
+
+function colorFor(name: string): string {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return AVATAR_COLORS[h % AVATAR_COLORS.length]
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  return ((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase()
 }
 
 function parseWeather(raw: string): WeatherSummary | null {

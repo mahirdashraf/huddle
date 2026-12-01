@@ -32,7 +32,7 @@ export default function HomePage() {
   if (!isSignedIn || !user) {
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-24 text-center">
-        <h1 className="text-3xl font-semibold">Plan an outing together</h1>
+        <h1 className="font-display text-4xl font-bold">Plan an outing together</h1>
         <p className="text-muted-foreground">
           Sign in to start a plan, then share the link with your friends.
         </p>
@@ -86,8 +86,8 @@ function PlansDashboard({ userId }: { userId: string }) {
 
   return (
     <div className="mx-auto grid max-w-5xl gap-10 px-6 py-10 md:grid-cols-[1fr_1.2fr]">
-      <section>
-        <h1 className="mb-1 text-2xl font-semibold">New plan</h1>
+      <section className="animate-rise rounded-3xl border border-border bg-card p-6 shadow-sm">
+        <h1 className="font-display mb-1 text-3xl font-bold">Start a plan</h1>
         <p className="mb-6 text-sm text-muted-foreground">
           Pick a city and a day. Everyone you share it with can pitch ideas and vote live.
         </p>
@@ -115,7 +115,7 @@ function PlansDashboard({ userId }: { userId: string }) {
       </section>
 
       <section>
-        <h2 className="mb-4 text-lg font-semibold">Your plans</h2>
+        <h2 className="font-display mb-4 text-2xl font-bold">Your plans</h2>
         {status === 'loading' && <p className="text-sm text-muted-foreground">Loading…</p>}
         {status === 'ready' && records.length === 0 && (
           <p className="text-sm text-muted-foreground">No plans yet. Make one on the left.</p>
@@ -125,18 +125,35 @@ function PlansDashboard({ userId }: { userId: string }) {
             <li key={r.recordId}>
               <Link
                 to={`/plan/${r.recordId}`}
-                className="block rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent"
+                className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md"
               >
-                <div className="font-medium">{r.data.title}</div>
-                <div className="text-sm text-muted-foreground">
-                  {r.data.city} · {r.data.date}
-                  {r.data.itinerary ? ' · itinerary ready' : ''}
+                <DateTile iso={r.data.date} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{r.data.title}</div>
+                  <div className="text-sm text-muted-foreground">
+                    {r.data.city}
+                    {r.data.vibe ? ` · ${r.data.vibe}` : ''}
+                  </div>
                 </div>
+                {r.data.itinerary && (
+                  <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">Planned</span>
+                )}
               </Link>
             </li>
           ))}
         </ul>
       </section>
+    </div>
+  )
+}
+
+function DateTile({ iso }: { iso: string }) {
+  const d = new Date(`${iso}T12:00:00`)
+  const valid = !Number.isNaN(d.getTime())
+  return (
+    <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[#f59f00] text-primary-foreground">
+      <span className="text-[10px] font-semibold uppercase">{valid ? d.toLocaleDateString(undefined, { month: 'short' }) : ''}</span>
+      <span className="text-xl font-bold leading-none">{valid ? d.getDate() : '?'}</span>
     </div>
   )
 }
