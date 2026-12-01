@@ -1,12 +1,13 @@
 /**
- * Map of a plan's ideas, numbered by vote rank. Leaflet touches `window` at
- * import time, so it is loaded inside the effect (this page is client-only,
- * but the dynamic import also keeps it out of the main bundle).
+ * Map of a plan's ideas, numbered by vote rank. Vector tiles come from
+ * OpenFreeMap (free, no API key, OpenStreetMap data) and render with
+ * MapLibre GL. MapLibre is imported inside the effect so it stays out of the
+ * main bundle and never runs during prerender.
  */
 
 import { useEffect, useRef } from 'react'
-import type { Map as LeafletMap, LayerGroup } from 'leaflet'
-import 'leaflet/dist/leaflet.css'
+import type { Map as MapLibreMap, Marker } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
 
 export interface MapPin {
   id: string
@@ -17,37 +18,50 @@ export interface MapPin {
   top: boolean
 }
 
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+
+function pinElement(pin: MapPin): HTMLElement {
+  const el = document.createElement('div')
+  el.textContent = String(pin.rank)
+  el.title = `#${pin.rank} ${pin.title}`
+  el.style.cssText =
+    'width:26px;height:26px;border-radius:999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(31,33,64,.35);' +
+    'display:flex;align-items:center;justify-content:center;font:700 12px Inter,sans-serif;cursor:default;' +
+    `background:${pin.top ? '#ffc447' : '#3d81e9'};color:${pin.top ? '#1f2140' : '#fff'}`
+  return el
+}
+
 export function PlanMap({ pins }: { pins: MapPin[] }) {
   const el = useRef<HTMLDivElement>(null)
-  const map = useRef<LeafletMap | null>(null)
-  const layer = useRef<LayerGroup | null>(null)
+  const map = useRef<MapLibreMap | null>(null)
+  const markers = useRef<Marker[]>([])
 
   useEffect(() => {
     let cancelled = false
-    void import('leaflet').then((L) => {
+    void import('maplibre-gl').then(({ default: maplibregl }) => {
       if (cancelled || !el.current) return
       if (!map.current) {
-        map.current = L.map(el.current, { scrollWheelZoom: false })
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap contributors',
-        }).addTo(map.current)
-        layer.current = L.layerGroup().addTo(map.current)
-      }
-      layer.current?.clearLayers()
-      for (const p of pins) {
-        const icon = L.divIcon({
-          className: '',
-          html: `<div style="width:24px;height:24px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(31,33,64,.35);display:flex;align-items:center;justify-content:center;font:700 11px Inter,sans-serif;background:${p.top ? '#ffc447' : '#3d81e9'};color:${p.top ? '#1f2140' : '#fff'}">${p.rank}</div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
+        map.current = new maplibregl.Map({
+          container: el.current,
+          style: STYLE_URL,
+          center: [pins[0]?.lon ?? -84.39, pins[0]?.lat ?? 33.75],
+          zoom: 11,
+          cooperativeGestures: true,
+          attributionControl: { compact: true },
         })
-        L.marker([p.lat, p.lon], { icon, title: p.title })
-          .bindTooltip(`#${p.rank} ${p.title.replace(/</g, '&lt;')}`)
-          .addTo(layer.current!)
+        map.current.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
       }
-      if (pins.length === 1) map.current.setView([pins[0].lat, pins[0].lon], 14)
-      else if (pins.length > 1) map.current.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lon])), { padding: [30, 30] })
+      for (const m of markers.current) m.remove()
+      markers.current = pins.map((p) =>
+        new maplibregl.Marker({ element: pinElement(p) }).setLngLat([p.lon, p.lat]).addTo(map.current!),
+      )
+      if (pins.length === 1) {
+        map.current.jumpTo({ center: [pins[0].lon, pins[0].lat], zoom: 14 })
+      } else if (pins.length > 1) {
+        const bounds = new maplibregl.LngLatBounds()
+        for (const p of pins) bounds.extend([p.lon, p.lat])
+        map.current.fitBounds(bounds, { padding: 40, maxZoom: 15, duration: 0 })
+      }
     })
     return () => {
       cancelled = true
@@ -62,5 +76,5 @@ export function PlanMap({ pins }: { pins: MapPin[] }) {
     [],
   )
 
-  return <div ref={el} className="h-64 w-full overflow-hidden rounded-xl" aria-label="Map of ideas" />
+  return <div ref={el} className="h-72 w-full overflow-hidden rounded-xl" aria-label="Map of ideas" />
 }
