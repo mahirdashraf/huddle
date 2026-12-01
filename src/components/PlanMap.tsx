@@ -28,11 +28,9 @@ export function PlanMap({ pins }: { pins: MapPin[] }) {
       if (cancelled || !el.current) return
       if (!map.current) {
         map.current = L.map(el.current, { scrollWheelZoom: false })
-        // CARTO Voyager: free basemap on OpenStreetMap data, no key needed.
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
-          subdomains: 'abcd',
-          attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+          attribution: '&copy; OpenStreetMap contributors',
         }).addTo(map.current)
         layer.current = L.layerGroup().addTo(map.current)
       }
