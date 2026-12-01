@@ -31,6 +31,8 @@ Each action writes its result back into records, so every open browser on a plan
 - `votes`: one row per (user, idea), so concurrent votes never overwrite each other and a voter can only remove their own vote
 - `rsvps`: one row per (user, plan): going / maybe / out
 
+Every plan, idea, vote and RSVP has a `members` column and uses the `'collaborator'` read rule, so only people who joined a plan can read it. Opening a plan's link calls the `joinPlan` action, which adds the caller to the plan and all its rows.
+
 Server actions run with RBAC off, so they check the plan's lock state, sign-in, and (for email) that the caller is the host.
 
 ## Develop
