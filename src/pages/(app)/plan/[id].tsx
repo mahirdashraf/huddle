@@ -49,6 +49,7 @@ interface Plan {
   emailedAt?: string
   planKey?: string
   budget?: number
+  itineraryCost?: number
 }
 
 interface Idea {
@@ -59,6 +60,8 @@ interface Idea {
   source: string
   authorName: string
   cost?: string
+  costUsd?: number
+  costSource?: string
   lat?: number
   lon?: number
 }
@@ -231,7 +234,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   }
 
   function locate() {
-    void run('locate', 'locateIdeas', (d) => `Pinned ${d.located ?? 0} places on the map`)
+    void run('locate', 'enrichIdeas', (d) => `Pinned ${d.located ?? 0} places on the map`)
   }
 
   const myRsvp = rsvpQ.records.find((r) => r.createdBy === userId)
@@ -336,9 +339,9 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             onAdd={(title, note) => {
               void ideaMut
                 .createConfirmed({ planId, title, note, url: '', source: 'member', authorName: displayName })
-                .then(() => callAction<{ located: number }>('locateIdeas', { planId }))
+                .then(() => callAction<{ located: number }>('enrichIdeas', { planId }))
                 .then((r) => {
-                  if (!r.success) toast.error('Could not pin that idea on the map', r.error)
+                  if (!r.success) toast.error('Could not look up price or map pin', r.error)
                 })
                 .catch((err: unknown) => toast.error('Could not add idea', err instanceof Error ? err.message : String(err)))
             }}
@@ -482,7 +485,25 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             {busy === 'itinerary' ? (
               <SkeletonRows />
             ) : plan.data.itinerary ? (
-              <Itinerary text={plan.data.itinerary} />
+              <>
+                <Itinerary text={plan.data.itinerary} />
+                {typeof plan.data.itineraryCost === 'number' && plan.data.itineraryCost > 0 && (
+                  <p
+                    className={`mt-4 rounded-xl px-3 py-2 text-sm font-semibold ${
+                      budget > 0 && plan.data.itineraryCost > budget
+                        ? 'bg-[#fde4f2] text-[#9b1c5a]'
+                        : 'bg-[#dbe8fc] text-[#1f2140]'
+                    }`}
+                    data-testid="itinerary-total"
+                  >
+                    About ${plan.data.itineraryCost} per person
+                    {budget > 0 &&
+                      (plan.data.itineraryCost > budget
+                        ? ` · $${plan.data.itineraryCost - budget} over your $${budget} budget`
+                        : ` · within your $${budget} budget`)}
+                  </p>
+                )}
+              </>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Vote on ideas and check the forecast, then let AI turn the group's top picks into a

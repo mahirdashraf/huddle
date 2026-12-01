@@ -19,6 +19,7 @@ interface PlanRow extends Record<string, unknown> {
   hostName: string
   planKey?: string
   budget?: number
+  itineraryCost?: number
   startTime?: string
   endTime?: string
   status?: string
@@ -32,6 +33,8 @@ interface IdeaRow extends Record<string, unknown> {
   url: string
   source: string
   cost?: string
+  costUsd?: number
+  costSource?: string
   lat?: number
   lon?: number
 }
@@ -297,10 +300,11 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId, env })
     added++
   }
   try {
+    await priceMissing(tools, planId, plan.city)
     await locateMissing(tools, env, planId, plan.city)
   } catch (err) {
-    // Places were still added; the map just lacks pins until the next locate.
-    console.error('[suggestPlaces] locate failed', err instanceof Error ? err.message : String(err))
+    // Places were still added; prices/pins fill in on the next enrich.
+    console.error('[suggestPlaces] enrich failed', err instanceof Error ? err.message : String(err))
   }
   return { success: true, data: { added } }
 }
@@ -339,6 +343,12 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools, userId }) => 
   // Actions bypass RBAC, so the lock is enforced here, not just in the UI.
   if (plan.status === 'locked') return fail('This plan is locked in. Reopen voting to change it.')
 
+  try {
+    await priceMissing(tools, planId, plan.city)
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err))
+  }
+
   const ideas = await tools.query<IdeaRow>('ideas', { where: { planId } })
   if (!ideas.success) return fail(ideas.error)
   const votes = await tools.query<{ ideaId: string }>('votes', { where: { planId } })
@@ -361,42 +371,56 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools, userId }) => 
     .map(
       (i) =>
         `- ${i.title} [${i.votes} vote${i.votes === 1 ? '' : 's'}]` +
-        `${i.cost ? ` (cost ${i.cost})` : ''}` +
+        `${typeof i.costUsd === 'number' ? ` (cost ${i.cost || `$${i.costUsd}`}, use $${i.costUsd} for budget math${i.costSource ? ', looked up' : ', estimate'})` : ' (cost unknown, estimate conservatively)'}` +
         `${typeof i.lat === 'number' && typeof i.lon === 'number' ? ` @${i.lat.toFixed(4)},${i.lon.toFixed(4)}` : ''}` +
         `${i.note ? `: ${i.note}` : ''}`,
     )
     .join('\n')
 
-  const res = await tools.integration<ModelResponse>('anthropic/chat-completion', {
-    model: ITINERARY_MODEL,
-    max_tokens: 900,
-    system:
+  const system =
       'You plan group outings. Write a short, practical itinerary for one day. ' +
       'Favor the ideas with the most votes, skip low-vote ideas if the day gets crowded, ' +
       'and move outdoor items indoors or to drier hours when the weather calls for it. ' +
       'Every stop must start and end inside the given time window; size the number of stops to fit it. ' +
       'When ideas have coordinates (@lat,lon), order stops to keep nearby places together and avoid crossing town. ' +
-      'If a per-person budget is given, the day must fit under it: skip or swap pricey ideas, and end each line with the rough cost in parentheses, e.g. (~$15). ' +
+      'End every stop line with its per-person cost in parentheses as a whole number, e.g. ($55) or ($0). ' +
+      'Use the cost given for each idea; never lower it. Meals and unpriced stops need a realistic estimate. ' +
+      'If a per-person budget is given, the costs on all lines must add up to no more than it: drop or swap pricey stops (free parks, cheaper food) rather than shrink prices. ' +
       'Format: 3-6 lines, each "HH:MM - Activity - one short reason" in 24-hour local time. Then one line starting "Weather note:". ' +
-      'Plain text only, no markdown, no preamble.',
-    messages: [
+      'Plain text only, no markdown, no preamble.'
+  const prompt = `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nTime window: ${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}\nBudget: ${plan.budget ? `$${plan.budget} per person` : 'no limit'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`
+
+  const messages: { role: 'user' | 'assistant'; content: string }[] = [{ role: 'user', content: prompt }]
+  let text = ''
+  let total = 0
+  const budget = plan.budget ?? 0
+  // The model is asked to stay under budget, but the total is checked here:
+  // one retry with the real number, then the result is stored either way and
+  // the UI flags it if it is still over.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await tools.integration<ModelResponse>('anthropic/chat-completion', {
+      model: ITINERARY_MODEL,
+      max_tokens: 900,
+      system,
+      messages,
+    })
+    if (!res.success) return fail(`Itinerary draft failed: ${res.error}`)
+    text = (res.data.content ?? []).map((c) => c.text ?? '').join('').trim()
+    if (!text) return fail('The model returned an empty itinerary.')
+    total = itineraryTotal(text)
+    if (!budget || total <= budget) break
+    messages.push(
+      { role: 'assistant', content: text },
       {
         role: 'user',
-        content: `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nTime window: ${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}\nBudget: ${plan.budget ? `$${plan.budget} per person` : 'no limit'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`,
+        content: `Those stops add up to $${total} per person, over the $${budget} budget. Rewrite the day so the costs total $${budget} or less. Keep the real prices; drop or swap stops instead.`,
       },
-    ],
-  })
-  if (!res.success) return fail(`Itinerary draft failed: ${res.error}`)
+    )
+  }
 
-  const text = (res.data.content ?? [])
-    .map((c) => c.text ?? '')
-    .join('')
-    .trim()
-  if (!text) return fail('The model returned an empty itinerary.')
-
-  const upd = await tools.update<PlanRow>('plans', planId, { itinerary: text })
+  const upd = await tools.update<PlanRow>('plans', planId, { itinerary: text, itineraryCost: total })
   if (!upd.success) return fail(upd.error)
-  return { success: true, data: { itinerary: text } }
+  return { success: true, data: { itinerary: text, total, overBudget: budget > 0 && total > budget } }
 }
 
 const MAX_RECIPIENTS = 25
@@ -529,14 +553,62 @@ async function locateMissing(tools: ActionTools, env: Env, planId: string, city:
   return located
 }
 
-/** Put map pins on any ideas that don't have coordinates yet. */
-const locateIdeas: ActionHandler<Env> = async ({ params, tools, userId, env }) => {
+/** Sum of the "($N)" costs on the itinerary's stop lines. */
+function itineraryTotal(text: string): number {
+  let total = 0
+  for (const line of text.split('\n')) {
+    if (!/^\s*\d{1,2}:\d{2}/.test(line)) continue
+    const m = line.match(/\(~?\$(\d+(?:\.\d+)?)[^)]*\)\s*$/)
+    if (m) total += Number(m[1])
+  }
+  return Math.round(total)
+}
+
+const MAX_PRICE = 8
+
+/** Turn a cited answer like "$44.99 to $54.99" into a display range and a
+ *  conservative (upper) number. "free" with no dollar figure means $0. */
+function parsePrice(answer: string): { cost: string; costUsd: number } | null {
+  const amounts = [...answer.matchAll(/\$\s?(\d{1,4}(?:\.\d{1,2})?)/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 2000).slice(0, 2)
+  if (amounts.length === 0) return /\bfree\b/i.test(answer) ? { cost: 'Free', costUsd: 0 } : null
+  const lo = Math.round(Math.min(...amounts))
+  const hi = Math.round(Math.max(...amounts))
+  return { cost: lo === hi ? `$${hi}` : `$${lo}–${hi}`, costUsd: hi }
+}
+
+/** Look up real per-person prices for ideas that haven't been priced yet. */
+async function priceMissing(tools: ActionTools, planId: string, city: string): Promise<void> {
+  const ideas = await tools.query<IdeaRow>('ideas', { where: { planId } })
+  if (!ideas.success) throw new Error(ideas.error)
+  const todo = ideas.data.records.filter((r) => !r.data.costSource).slice(0, MAX_PRICE)
+  await Promise.all(
+    todo.map(async (idea) => {
+      const res = await tools.integration<{ answer?: unknown; citations?: { url?: string }[] }>('exa/answer', {
+        query: `How much does it cost per adult to visit or eat at "${idea.data.title}" in ${city}? Give the typical price in US dollars, or say it is free.`,
+      })
+      if (!res.success) throw new Error(`Price lookup failed: ${res.error}`)
+      const answer = typeof res.data.answer === 'string' ? res.data.answer : JSON.stringify(res.data.answer ?? '')
+      const price = parsePrice(answer)
+      const source = res.data.citations?.[0]?.url ?? 'looked-up'
+      const upd = await tools.update<IdeaRow>(
+        'ideas',
+        idea.recordId,
+        price ? { ...price, costSource: source } : { cost: 'Price unknown', costSource: source },
+      )
+      if (!upd.success) throw new Error(upd.error)
+    }),
+  )
+}
+
+/** Fill in real prices and map pins for ideas that don't have them yet. */
+const enrichIdeas: ActionHandler<Env> = async ({ params, tools, userId, env }) => {
   if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
   const plan = await loadPlan(tools, planId)
   if (!plan) return fail('Plan not found')
   try {
+    await priceMissing(tools, planId, plan.city)
     return { success: true, data: { located: await locateMissing(tools, env, planId, plan.city) } }
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err))
@@ -560,7 +632,7 @@ const ensurePlanKey: ActionHandler<Env> = async ({ params, tools, userId }) => {
 
 export const actions: Record<string, ActionHandler<Env>> = {
   ensurePlanKey,
-  locateIdeas,
+  enrichIdeas,
   sendPlanEmail,
   fetchWeather,
   suggestPlaces,

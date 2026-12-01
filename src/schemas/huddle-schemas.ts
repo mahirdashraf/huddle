@@ -42,6 +42,8 @@ export const plansSchema: CollectionSchema = {
     { name: 'planKey', storage: 'text', interpretation: 'plain' },
     /** Per-person budget in USD; 0 means no limit */
     { name: 'budget', storage: 'number', interpretation: 'plain' },
+    /** Server-computed per-person total of the drafted itinerary */
+    { name: 'itineraryCost', storage: 'number', interpretation: 'plain' },
   ],
   permissions: { ...sharedPermissions },
 }
@@ -56,8 +58,12 @@ export const ideasSchema: CollectionSchema = {
     /** 'member' | 'search' */
     { name: 'source', storage: 'text', interpretation: 'plain' },
     { name: 'authorName', storage: 'text', interpretation: 'plain' },
-    /** Rough per-person cost, e.g. "Free", "~$15" */
+    /** Per-person cost for display, e.g. "Free", "$45–55" */
     { name: 'cost', storage: 'text', interpretation: 'plain' },
+    /** Conservative (upper) per-person cost in USD used for budget math */
+    { name: 'costUsd', storage: 'number', interpretation: 'plain' },
+    /** Page the price was found on; empty until the price is looked up */
+    { name: 'costSource', storage: 'text', interpretation: 'plain' },
     /** Coordinates from OpenStreetMap, written by the locateIdeas action */
     { name: 'lat', storage: 'number', interpretation: 'plain' },
     { name: 'lon', storage: 'number', interpretation: 'plain' },
