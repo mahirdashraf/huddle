@@ -5,7 +5,8 @@
 
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AuthOverlay, useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
+import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
+import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
 import { Button, Input, Label, useToast } from '@/components/ui'
 
 interface Plan {
@@ -36,7 +37,8 @@ export default function HomePage() {
           Sign in to start a plan, then share the link with your friends.
         </p>
         <Button onClick={() => setShowAuth(true)}>Sign in</Button>
-        {showAuth && <AuthOverlay onClose={() => setShowAuth(false)} />}
+        <p className="max-w-sm text-xs text-muted-foreground">{SIGN_IN_HINT}</p>
+        {showAuth && <SignInOverlay onClose={() => setShowAuth(false)} />}
       </div>
     )
   }

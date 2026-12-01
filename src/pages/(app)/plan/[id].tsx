@@ -7,7 +7,8 @@
 
 import { useMemo, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
-import { AuthOverlay, useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
+import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
+import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
 import { CloudSun, ExternalLink, Link2, Search, Sparkles, ThumbsUp, Trash2 } from 'lucide-react'
 import { Badge, Button, Input, Textarea, useToast } from '@/components/ui'
 import { callAction } from '@/lib/callAction'
@@ -52,7 +53,8 @@ export default function PlanPage() {
         <h1 className="text-2xl font-semibold">You've been invited to a plan</h1>
         <p className="text-muted-foreground">Sign in to see the ideas and vote.</p>
         <Button onClick={() => setShowAuth(true)}>Sign in</Button>
-        {showAuth && <AuthOverlay onClose={() => setShowAuth(false)} />}
+        <p className="max-w-sm text-xs text-muted-foreground">{SIGN_IN_HINT}</p>
+        {showAuth && <SignInOverlay onClose={() => setShowAuth(false)} />}
       </div>
     )
   }
