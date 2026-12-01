@@ -116,6 +116,8 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const toast = useToast()
   const [busy, setBusy] = useState<Busy>(null)
   const [autoStep, setAutoStep] = useState<string | null>(null)
+  // Idea picked by clicking its map pin; the list narrows to just that idea.
+  const [selectedIdea, setSelectedIdea] = useState<string | null>(null)
 
   // Live queries filter on data columns, not the record id, so each plan
   // carries its own id in planKey and this page subscribes to just that one.
@@ -227,6 +229,12 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
       top: record.recordId === (ranked[0]?.votes.count ? ranked[0].record.recordId : null),
     }))
   const unlocated = ranked.length - mapPins.length
+  const focused = selectedIdea ? ranked.find((r) => r.record.recordId === selectedIdea) : undefined
+
+  function selectIdea(id: string | null) {
+    setSelectedIdea((current) => (id === current ? null : id))
+    document.getElementById('ideas-heading')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
 
   function setBudget(value: string) {
     const next = Math.max(0, Math.round(Number(value) || 0))
@@ -320,7 +328,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
       <div className="grid gap-8 lg:grid-cols-[1.45fr_1fr]">
         <section className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-2xl font-bold">
+            <h2 id="ideas-heading" className="font-display scroll-mt-4 text-2xl font-bold">
               Ideas <span className="text-muted-foreground">{ranked.length}</span>
             </h2>
             <Button
@@ -358,12 +366,24 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             </div>
           )}
 
+          {focused && (
+            <div className="animate-rise flex items-center justify-between gap-2 rounded-2xl bg-[#dbe8fc] px-4 py-2.5 text-sm">
+              <span className="min-w-0 truncate">
+                Showing <span className="font-semibold">{focused.record.data.title}</span> from the map
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIdea(null)}>
+                Show all ideas
+              </Button>
+            </div>
+          )}
+
           <ul className="flex flex-col gap-3" data-testid="idea-list">
             {ranked.map(({ record, votes }, index) => {
               const isTop = record.recordId === topId
+              if (focused && record.recordId !== focused.record.recordId) return null
               return (
                 <li
-                  key={record.recordId}
+                  key={`${record.recordId}-${focused ? 'focused' : 'all'}`}
                   className={`animate-rise group relative overflow-hidden rounded-2xl border bg-card p-4 transition-shadow hover:shadow-md ${
                     isTop ? 'border-primary shadow-md shadow-primary/10' : 'border-border'
                   }`}
@@ -446,7 +466,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
           {ranked.length > 0 && (
             <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
               {mapPins.length > 0 ? (
-                <PlanMap pins={mapPins} />
+                <PlanMap pins={mapPins} selectedId={focused?.record.recordId ?? null} onSelect={selectIdea} />
               ) : (
                 <div className="flex h-40 items-center justify-center rounded-xl bg-muted text-sm text-muted-foreground">
                   No places on the map yet
