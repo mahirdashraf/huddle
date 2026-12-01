@@ -21,11 +21,12 @@ Each action writes its result back into records, so every open browser on a plan
 - **anthropic/chat-completion**: extracts named venues from those pages, and drafts the schedule inside the time window, favoring top-voted ideas and working around the weather.
 - **email/send**: the host emails the locked plan to everyone who RSVP'd "going". Addresses are looked up server-side from `users` and never stored in or exposed through `rsvps`. One message per person, so recipients never see each other. The email links back to the plan and offers Google Calendar and `.ics` (Apple Calendar / Outlook) links. The `.ics` is served by `GET /api/calendar/:id.ics` without sign-in, only for locked plans.
 - **Open-Meteo** (free, keyless public API, called directly): 6–16 day forecasts, and "same date last year" beyond that, labeled as an estimate.
+- **OpenStreetMap Nominatim** (free, called directly, one request per second with an identifying User-Agent): coordinates for each idea, drawn on a Leaflet map. The itinerary prompt gets the coordinates so it keeps nearby stops together.
 
 ### Data model
 
-- `plans`: title, city, date, time window, vibe, weather (JSON), itinerary, status (`open` / `locked`)
-- `ideas`: one per suggestion, from a member or from web search
+- `plans`: title, city, date, time window, per-person budget, vibe, weather (JSON), itinerary, status (`open` / `locked`), and `planKey`, a copy of the record id so a page can subscribe to exactly one plan (live queries filter on data columns, not the record id)
+- `ideas`: one per suggestion, from a member or from web search, with a rough per-person cost and map coordinates
 - `votes`: one row per (user, idea), so concurrent votes never overwrite each other and a voter can only remove their own vote
 - `rsvps`: one row per (user, plan): going / maybe / out
 
