@@ -234,6 +234,6 @@
 }
 
 /* Huddle display type + small motion helpers */
-.font-display { font-family: 'Fraunces', Georgia, serif; letter-spacing: -0.01em; }
+.font-display { font-family: 'Fredoka', 'Arial Rounded MT Bold', sans-serif; letter-spacing: -0.005em; }
 @keyframes huddle-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .animate-rise { animation: huddle-rise 0.45s ease-out both; }
