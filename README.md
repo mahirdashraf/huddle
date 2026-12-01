@@ -1,0 +1,40 @@
+# Huddle
+
+Plan a group outing together. Start a plan for a city, a day and a time window, share the link, and everyone pitches ideas and votes in real time. Huddle finds real places, checks the weather, drafts a timed schedule from what the group voted for, and once the host locks it in, collects RSVPs and emails the final plan to everyone going.
+
+Live: https://huddle-plans.app.space
+
+## How it works
+
+| Piece | DeepSpace primitive |
+| --- | --- |
+| Plans, ideas, votes, RSVPs | `RecordRoom` collections with per-role RBAC (`src/schemas/huddle-schemas.ts`), read live with `useQuery` and written with `useMutations` |
+| Sign-in and identity | DeepSpace auth (GitHub / Google / email) |
+| Weather, place search, schedule, email | Server actions in `src/actions/index.ts` calling DeepSpace integrations |
+
+Each action writes its result back into records, so every open browser on a plan sees new places, the forecast and the itinerary arrive without polling.
+
+### Integrations
+
+- **openweathermap/forecast + geocoding**: forecast for the plan's date (3-hour steps within 5 days), and coordinates for longer-range lookups.
+- **exa/search**: finds pages about the city and vibe.
+- **anthropic/chat-completion**: extracts named venues from those pages, and drafts the schedule inside the time window, favoring top-voted ideas and working around the weather.
+- **email/send**: the host emails the locked plan to everyone who RSVP'd "going". Addresses are looked up server-side from `users` and never stored in or exposed through `rsvps`. One message per person, so recipients never see each other.
+- **Open-Meteo** (free, keyless public API, called directly): 6–16 day forecasts, and "same date last year" beyond that, labeled as an estimate.
+
+### Data model
+
+- `plans`: title, city, date, time window, vibe, weather (JSON), itinerary, status (`open` / `locked`)
+- `ideas`: one per suggestion, from a member or from web search
+- `votes`: one row per (user, idea), so concurrent votes never overwrite each other and a voter can only remove their own vote
+- `rsvps`: one row per (user, plan): going / maybe / out
+
+Server actions run with RBAC off, so they check the plan's lock state, sign-in, and (for email) that the caller is the host.
+
+## Develop
+
+```sh
+npm install
+npx deepspace dev start
+npx deepspace deploy
+```
