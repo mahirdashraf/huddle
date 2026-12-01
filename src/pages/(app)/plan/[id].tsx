@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
-import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
+import { SignInPrompt } from '@/components/SignInOverlay'
 import {
   CalendarPlus,
   Check,
@@ -93,18 +93,15 @@ const AVATAR_COLORS = ['#ffc447', '#ff97cf', '#b1abf0', '#8ec1ff', '#ffd98a', '#
 export default function PlanPage() {
   const { id } = useParams<{ id: string }>()
   const { isSignedIn, user, isLoaded } = useAuthProfileReady({ requireUser: true })
-  const [showAuth, setShowAuth] = useState(false)
 
   if (!isLoaded) return null
   if (!isSignedIn || !user) {
     return (
-      <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-24 text-center">
-        <h1 className="font-display text-3xl font-bold">You've been invited to a plan</h1>
-        <p className="text-muted-foreground">Sign in to see the ideas and vote.</p>
-        <Button onClick={() => setShowAuth(true)}>Sign in</Button>
-        <p className="max-w-sm text-xs text-muted-foreground">{SIGN_IN_HINT}</p>
-        {showAuth && <SignInOverlay onClose={() => setShowAuth(false)} />}
-      </div>
+      <SignInPrompt
+        eyebrow="You're invited"
+        title="Your friends are planning something"
+        subtitle="Sign in to see the ideas, vote on your favorites, and say if you're in."
+      />
     )
   }
   if (!id) return null
