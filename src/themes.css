@@ -45,28 +45,28 @@
   --color-shell-panel: #ffffff;
 }
 
-/* Huddle — warm light theme (app default). */
+/* Huddle — Color Me Happy palette (app default). */
 [data-theme="huddle"] {
   color-scheme: light;
-  --color-background: #fbf7f2;
-  --color-foreground: #2b211a;
+  --color-background: #fbfaf0;
+  --color-foreground: #1f2140;
   --color-card: #ffffff;
-  --color-card-foreground: #0a0a0a;
+  --color-card-foreground: #1f2140;
   --color-popover: #ffffff;
-  --color-popover-foreground: #0a0a0a;
-  --color-primary: #d9480f;
+  --color-popover-foreground: #1f2140;
+  --color-primary: #3d81e9;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #fde8dc;
-  --color-secondary-foreground: #0a0a0a;
-  --color-muted: #f3ece4;
-  --color-muted-foreground: #525252;
-  --color-accent: #f6eadf;
-  --color-accent-foreground: #0a0a0a;
+  --color-secondary: #ecebfc;
+  --color-secondary-foreground: #2b2a6b;
+  --color-muted: #f3f3db;
+  --color-muted-foreground: #5b5d78;
+  --color-accent: #fde4f2;
+  --color-accent-foreground: #1f2140;
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
-  --color-border: #eadfd3;
-  --color-input: #eadfd3;
-  --color-ring: #171717;
+  --color-border: #e7e5cf;
+  --color-input: #e7e5cf;
+  --color-ring: #3d81e9;
   --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.016);
   --shadow-card-hover: 0 2px 8px 0 rgba(0, 0, 0, 0.032);
   --color-shell: #fafafa;

@@ -27,6 +27,8 @@ interface IdeaRow extends Record<string, unknown> {
 export interface WeatherSummary {
   available: boolean
   reason?: string
+  /** forecast: OpenWeatherMap 5-day; extended: Open-Meteo 16-day; typical: same date last year */
+  source?: 'forecast' | 'extended' | 'typical'
   high?: number
   low?: number
   conditions?: string[]
@@ -77,7 +79,13 @@ function parseWeather(raw: string): WeatherSummary | null {
   }
 }
 
-/** Forecast for the plan's city, narrowed to the plan's date. */
+/**
+ * Weather for the plan's date, from the best source that reaches it:
+ *  - within 5 days: OpenWeatherMap (DeepSpace integration), 3-hour steps;
+ *  - 6-16 days out: Open-Meteo daily forecast (free, keyless public API);
+ *  - further out: the same date last year from Open-Meteo's archive, labeled
+ *    as an estimate rather than a forecast.
+ */
 const fetchWeather: ActionHandler<Env> = async ({ params, tools }) => {
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
@@ -98,17 +106,11 @@ const fetchWeather: ActionHandler<Env> = async ({ params, tools }) => {
   )
 
   let summary: WeatherSummary
-  if (sameDay.length === 0) {
-    summary = {
-      available: false,
-      reason: entries.length
-        ? 'The forecast only covers the next 5 days. Check back closer to the date.'
-        : `No forecast found for "${plan.city}".`,
-    }
-  } else {
+  if (sameDay.length > 0) {
     const temps = sameDay.map((e) => e.temp)
     summary = {
       available: true,
+      source: 'forecast',
       high: Math.round(Math.max(...temps)),
       low: Math.round(Math.min(...temps)),
       conditions: [...new Set(sameDay.map((e) => e.description))],
@@ -118,11 +120,91 @@ const fetchWeather: ActionHandler<Env> = async ({ params, tools }) => {
         description: e.description,
       })),
     }
+  } else {
+    try {
+      const coords = await geocode(tools, plan.city)
+      summary = coords
+        ? await openMeteoDay(coords, plan.date)
+        : { available: false, reason: `Couldn't find "${plan.city}" on the map.` }
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err))
+    }
   }
 
   const upd = await tools.update<PlanRow>('plans', planId, { weather: JSON.stringify(summary) })
   if (!upd.success) return fail(upd.error)
   return { success: true, data: summary }
+}
+
+interface Coords {
+  lat: number
+  lon: number
+}
+
+async function geocode(tools: ActionTools, city: string): Promise<Coords | null> {
+  const res = await tools.integration<unknown>('openweathermap/geocoding', { q: city, limit: 1 })
+  if (!res.success) throw new Error(`Geocoding failed: ${res.error}`)
+  const data = res.data as { results?: unknown[] } | unknown[]
+  const list = Array.isArray(data) ? data : (data.results ?? [])
+  const first = list[0] as { lat?: unknown; lon?: unknown } | undefined
+  if (!first || typeof first.lat !== 'number' || typeof first.lon !== 'number') return null
+  return { lat: first.lat, lon: first.lon }
+}
+
+interface OpenMeteoDaily {
+  daily?: {
+    time: string[]
+    temperature_2m_max: number[]
+    temperature_2m_min: number[]
+    weather_code: number[]
+  }
+}
+
+const DAILY = 'daily=temperature_2m_max,temperature_2m_min,weather_code&temperature_unit=fahrenheit&timezone=auto'
+
+async function openMeteoDay({ lat, lon }: Coords, date: string): Promise<WeatherSummary> {
+  const target = new Date(`${date}T00:00:00Z`)
+  const daysOut = Math.round((target.getTime() - Date.now()) / 86_400_000)
+  if (Number.isNaN(daysOut)) return { available: false, reason: 'The plan date is not valid.' }
+
+  if (daysOut <= 15) {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&${DAILY}&start_date=${date}&end_date=${date}`
+    const day = await fetchDaily(url)
+    if (day) return { available: true, source: 'extended', ...day }
+  }
+
+  const lastYear = `${target.getUTCFullYear() - 1}${date.slice(4)}`
+  const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&${DAILY}&start_date=${lastYear}&end_date=${lastYear}`
+  const day = await fetchDaily(url)
+  if (!day) return { available: false, reason: 'No weather data found for that date.' }
+  return { available: true, source: 'typical', ...day }
+}
+
+async function fetchDaily(url: string): Promise<Pick<WeatherSummary, 'high' | 'low' | 'conditions'> | null> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const body = (await res.json()) as OpenMeteoDaily
+  const d = body.daily
+  if (!d || d.time.length === 0 || d.temperature_2m_max[0] == null) return null
+  return {
+    high: Math.round(d.temperature_2m_max[0]),
+    low: Math.round(d.temperature_2m_min[0]),
+    conditions: [describeCode(d.weather_code[0])],
+  }
+}
+
+/** WMO weather codes (used by Open-Meteo) to the same wording style as OpenWeather. */
+function describeCode(code: number): string {
+  if (code === 0) return 'clear sky'
+  if (code <= 2) return 'partly cloudy'
+  if (code === 3) return 'overcast clouds'
+  if (code <= 48) return 'fog'
+  if (code <= 57) return 'drizzle'
+  if (code <= 67) return 'rain'
+  if (code <= 77) return 'snow'
+  if (code <= 82) return 'rain showers'
+  if (code <= 86) return 'snow showers'
+  return 'thunderstorm'
 }
 
 /** Find real places for the plan's city + vibe and add them as ideas. */
@@ -186,9 +268,7 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools }) => {
 
   const weather = parseWeather(plan.weather)
   const weatherLine = weather?.available
-    ? `High ${weather.high}°F, low ${weather.low}°F, ${weather.conditions?.join(', ')}. Hourly (UTC): ${weather.hourly
-        ?.map((h) => `${h.time} ${h.temp}°F ${h.description}`)
-        .join('; ')}`
+    ? `${weather.source === 'typical' ? '(No forecast yet; typical for this date based on last year) ' : ''}High ${weather.high}°F, low ${weather.low}°F, ${weather.conditions?.join(', ')}. ${weather.hourly ? ` Hourly (UTC): ${weather.hourly.map((h) => `${h.time} ${h.temp}°F ${h.description}`).join('; ')}` : ''}`
     : 'Unknown (no forecast yet).'
 
   const ideaLines = ranked

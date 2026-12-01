@@ -60,9 +60,9 @@ export default function Landing() {
           </section>
 
           <section aria-label="Example plan" className="animate-rise relative" style={{ animationDelay: '120ms' }}>
-            <div className="absolute -inset-6 -z-10 rotate-3 rounded-[2rem] bg-gradient-to-br from-secondary to-accent" />
+            <div className="absolute -inset-6 -z-10 rotate-3 rounded-[2rem] bg-gradient-to-br from-[#ffc447]/50 via-[#ff97cf]/40 to-[#b1abf0]/50" />
             <div className="rounded-2xl border border-border bg-card p-5 shadow-xl">
-              <div className="rounded-xl bg-gradient-to-br from-primary to-[#f08c4b] p-4 text-primary-foreground">
+              <div className="rounded-xl bg-gradient-to-br from-[#3d81e9] via-[#5f78e6] to-[#8b74e0] p-4 text-white">
                 <p className="text-xs uppercase tracking-wider opacity-80">Sat, Dec 5 · Atlanta</p>
                 <p className="font-display text-2xl font-bold">Roommates day out</p>
                 <div className="mt-3 flex items-center gap-2 text-sm">
@@ -77,11 +77,11 @@ export default function Landing() {
                     </span>
                     <span className="flex-1 text-sm font-medium">
                       {idea.title}
-                      {idea.top && <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">TOP PICK</span>}
+                      {idea.top && <span className="ml-2 rounded-full bg-[#ffc447] text-[#1f2140] px-2 py-0.5 text-[10px] font-semibold">TOP PICK</span>}
                     </span>
                     <span className="flex -space-x-1.5">
                       {idea.who.map((w, i) => (
-                        <span key={i} className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-card bg-accent text-[10px] font-semibold">
+                        <span key={i} className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-card bg-[#ff97cf] text-[10px] font-semibold text-[#1f2140]">
                           {w}
                         </span>
                       ))}

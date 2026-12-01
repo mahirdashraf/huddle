@@ -55,7 +55,7 @@ interface Vote {
 
 type Busy = null | 'weather' | 'search' | 'itinerary'
 
-const AVATAR_COLORS = ['#f4a261', '#e76f51', '#2a9d8f', '#8ab17d', '#9b5de5', '#f15bb5', '#00bbf9', '#e9c46a']
+const AVATAR_COLORS = ['#ffc447', '#ff97cf', '#b1abf0', '#8ec1ff', '#ffd98a', '#f7b6dd']
 
 export default function PlanPage() {
   const { id } = useParams<{ id: string }>()
@@ -145,9 +145,9 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-6 sm:px-6">
-      <header className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary via-[#e8590c] to-[#f59f00] p-6 text-primary-foreground shadow-xl shadow-primary/20 sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
-        <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-white/10" />
+      <header className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#3d81e9] via-[#5f78e6] to-[#8b74e0] p-6 text-primary-foreground shadow-xl shadow-primary/20 sm:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#ff97cf]/40" />
+        <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-[#ffc447]/40" />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest opacity-80">
@@ -169,7 +169,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
           <div className="flex flex-col items-end gap-3">
             {people.length > 0 && (
               <div className="flex items-center gap-2">
-                <AvatarStack names={people} ring="border-[#e8590c]" />
+                <AvatarStack names={people} ring="border-[#5f78e6]" />
                 <span className="text-xs opacity-90">{people.length} in the huddle</span>
               </div>
             )}
@@ -246,7 +246,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                         <span className="text-xs font-semibold text-muted-foreground">#{index + 1}</span>
                         <span className="font-semibold">{record.data.title}</span>
                         {isTop && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ffc447] text-[#1f2140] px-2 py-0.5 text-[10px] font-bold uppercase">
                             <Crown className="h-3 w-3" /> Top pick
                           </span>
                         )}
@@ -339,7 +339,7 @@ function AvatarStack({ names, ring, small }: { names: string[]; ring: string; sm
       {shown.map((n, i) => (
         <span
           key={`${n}-${i}`}
-          className={`flex items-center justify-center rounded-full border-2 font-semibold text-white ${size} ${ring}`}
+          className={`flex items-center justify-center rounded-full border-2 font-semibold text-[#1f2140] ${size} ${ring}`}
           style={{ backgroundColor: colorFor(n) }}
         >
           {initials(n)}
@@ -431,15 +431,25 @@ function WeatherCard({
               <p className="mt-1 capitalize opacity-80">{weather.conditions?.join(', ')}</p>
             </div>
           </div>
-          <ul className="mt-4 flex gap-2 overflow-x-auto pb-1 text-center text-xs">
-            {weather.hourly?.map((h) => (
-              <li key={h.time} className="min-w-14 rounded-xl bg-white/40 px-2 py-2">
-                <div className="opacity-70">{h.time}</div>
-                <div className="text-sm font-semibold">{h.temp}°</div>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[10px] opacity-60">Times in UTC</p>
+          {weather.hourly && weather.hourly.length > 0 && (
+            <>
+              <ul className="mt-4 flex gap-2 overflow-x-auto pb-1 text-center text-xs">
+                {weather.hourly.map((h) => (
+                  <li key={h.time} className="min-w-14 rounded-xl bg-white/40 px-2 py-2">
+                    <div className="opacity-70">{h.time}</div>
+                    <div className="text-sm font-semibold">{h.temp}°</div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[10px] opacity-60">Times in UTC</p>
+            </>
+          )}
+          {weather.source === 'extended' && (
+            <p className="mt-3 text-xs opacity-70">Long-range forecast, so it may shift. Refresh closer to the day.</p>
+          )}
+          {weather.source === 'typical' && (
+            <p className="mt-3 text-xs opacity-70">Too far out to forecast. This is what this date looked like last year.</p>
+          )}
         </>
       )}
     </div>
@@ -489,11 +499,11 @@ function SkeletonRows() {
 
 function weatherLook(weather: WeatherSummary | null): { icon: LucideIcon; className: string } {
   const text = weather?.available ? (weather.conditions ?? []).join(' ') : ''
-  if (/snow/.test(text)) return { icon: CloudSnow, className: 'bg-gradient-to-br from-sky-100 to-indigo-200 text-indigo-950' }
-  if (/rain|drizzle|thunder/.test(text)) return { icon: CloudRain, className: 'bg-gradient-to-br from-slate-200 to-sky-300 text-slate-900' }
-  if (/clear/.test(text)) return { icon: Sun, className: 'bg-gradient-to-br from-amber-100 to-orange-200 text-amber-950' }
-  if (/cloud/.test(text)) return { icon: Cloud, className: 'bg-gradient-to-br from-slate-100 to-slate-300 text-slate-900' }
-  return { icon: CloudSun, className: 'bg-gradient-to-br from-amber-50 to-sky-100 text-slate-900' }
+  if (/snow/.test(text)) return { icon: CloudSnow, className: 'bg-gradient-to-br from-[#f4f8ff] to-[#c9dcfb] text-[#1f2140]' }
+  if (/rain|drizzle|thunder/.test(text)) return { icon: CloudRain, className: 'bg-gradient-to-br from-[#dbe8fc] to-[#8ec1ff] text-[#1f2140]' }
+  if (/clear/.test(text)) return { icon: Sun, className: 'bg-gradient-to-br from-[#fff3cc] to-[#ffc447] text-[#1f2140]' }
+  if (/cloud/.test(text)) return { icon: Cloud, className: 'bg-gradient-to-br from-[#f1f0fb] to-[#b1abf0] text-[#1f2140]' }
+  return { icon: CloudSun, className: 'bg-gradient-to-br from-[#fff7dc] to-[#dbe8fc] text-[#1f2140]' }
 }
 
 function colorFor(name: string): string {

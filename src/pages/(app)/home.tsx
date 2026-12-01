@@ -136,7 +136,7 @@ function PlansDashboard({ userId }: { userId: string }) {
                   </div>
                 </div>
                 {r.data.itinerary && (
-                  <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">Planned</span>
+                  <span className="rounded-full bg-[#ffc447] text-[#1f2140] px-2.5 py-1 text-xs font-semibold">Planned</span>
                 )}
               </Link>
             </li>
@@ -151,7 +151,7 @@ function DateTile({ iso }: { iso: string }) {
   const d = new Date(`${iso}T12:00:00`)
   const valid = !Number.isNaN(d.getTime())
   return (
-    <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[#f59f00] text-primary-foreground">
+    <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-br from-[#3d81e9] via-[#5f78e6] to-[#8b74e0] text-primary-foreground">
       <span className="text-[10px] font-semibold uppercase">{valid ? d.toLocaleDateString(undefined, { month: 'short' }) : ''}</span>
       <span className="text-xl font-bold leading-none">{valid ? d.getDate() : '?'}</span>
     </div>
