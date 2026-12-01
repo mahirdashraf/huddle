@@ -19,7 +19,7 @@ Each action writes its result back into records, so every open browser on a plan
 - **openweathermap/forecast + geocoding**: forecast for the plan's date (3-hour steps within 5 days), and coordinates for longer-range lookups.
 - **exa/search**: finds pages about the city and vibe.
 - **anthropic/chat-completion**: extracts named venues from those pages, and drafts the schedule inside the time window, favoring top-voted ideas and working around the weather.
-- **email/send**: the host emails the locked plan to everyone who RSVP'd "going". Addresses are looked up server-side from `users` and never stored in or exposed through `rsvps`. One message per person, so recipients never see each other.
+- **email/send**: the host emails the locked plan to everyone who RSVP'd "going". Addresses are looked up server-side from `users` and never stored in or exposed through `rsvps`. One message per person, so recipients never see each other. The email links back to the plan and offers Google Calendar and `.ics` (Apple Calendar / Outlook) links. The `.ics` is served by `GET /api/calendar/:id.ics` without sign-in, only for locked plans.
 - **Open-Meteo** (free, keyless public API, called directly): 6–16 day forecasts, and "same date last year" beyond that, labeled as an estimate.
 
 ### Data model
