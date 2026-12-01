@@ -5,7 +5,7 @@
  * the AI itinerary back into records — those updates arrive the same way.
  */
 
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
 import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
@@ -32,6 +32,7 @@ import {
 import { Badge, Button, Input, Textarea, useToast } from '@/components/ui'
 import { callAction } from '@/lib/callAction'
 import { googleCalendarUrl } from '@/lib/calendar'
+import { PlanMap, type MapPin } from '@/components/PlanMap'
 import type { WeatherSummary } from '../../../actions'
 
 interface Plan {
@@ -46,6 +47,8 @@ interface Plan {
   endTime?: string
   status?: string
   emailedAt?: string
+  planKey?: string
+  budget?: number
 }
 
 interface Idea {
@@ -55,6 +58,9 @@ interface Idea {
   url: string
   source: string
   authorName: string
+  cost?: string
+  lat?: number
+  lon?: number
 }
 
 interface Vote {
@@ -77,7 +83,7 @@ const RSVP_OPTIONS: { value: RsvpStatus; label: string }[] = [
   { value: 'out', label: "Can't make it" },
 ]
 
-type Busy = null | 'weather' | 'search' | 'itinerary' | 'auto' | 'email'
+type Busy = null | 'weather' | 'search' | 'itinerary' | 'auto' | 'email' | 'locate'
 
 const AVATAR_COLORS = ['#ffc447', '#ff97cf', '#b1abf0', '#8ec1ff', '#ffd98a', '#f7b6dd']
 
@@ -108,9 +114,10 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const [busy, setBusy] = useState<Busy>(null)
   const [autoStep, setAutoStep] = useState<string | null>(null)
 
-  // useQuery filters on data columns only, not the record id, so the plan is
-  // picked out of the plans list client-side.
-  const plansQ = useQuery<Plan>('plans', {})
+  // Live queries filter on data columns, not the record id, so each plan
+  // carries its own id in planKey and this page subscribes to just that one.
+  const plansQ = useQuery<Plan>('plans', { where: { planKey: planId } })
+  const [keyCheck, setKeyCheck] = useState<'idle' | 'pending' | 'done'>('idle')
   const ideasQ = useQuery<Idea>('ideas', { where: { planId }, orderBy: 'createdAt', orderDir: 'asc' })
   const votesQ = useQuery<Vote>('votes', { where: { planId } })
   const ideaMut = useMutations<Idea>('ideas')
@@ -120,6 +127,14 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const planMut = useMutations<Plan>('plans')
 
   const plan = plansQ.records.find((r) => r.recordId === planId)
+
+  // Plans made before planKey existed get it backfilled on first open.
+  useEffect(() => {
+    if (plansQ.status !== 'ready' || plan || keyCheck !== 'idle') return
+    setKeyCheck('pending')
+    void callAction('ensurePlanKey', { planId }).then(() => setKeyCheck('done'))
+  }, [plansQ.status, plan, keyCheck, planId])
+
 
   const { ranked, maxVotes, people } = useMemo(() => {
     const byIdea = new Map<string, { count: number; names: string[]; mine: string | null }>()
@@ -185,7 +200,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
     }
   }
 
-  if (plansQ.status === 'loading') {
+  if (plansQ.status === 'loading' || (!plan && keyCheck !== 'done')) {
     return <p className="p-10 text-center text-muted-foreground">Loading plan…</p>
   }
   if (!plan) {
@@ -197,6 +212,28 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const locked = plan.data.status === 'locked'
   const startTime = plan.data.startTime || '10:00'
   const endTime = plan.data.endTime || '21:00'
+  const budget = plan.data.budget ?? 0
+  const mapPins: MapPin[] = ranked
+    .filter(({ record }) => typeof record.data.lat === 'number' && typeof record.data.lon === 'number')
+    .map(({ record }) => ({
+      id: record.recordId,
+      rank: ranked.findIndex((r) => r.record.recordId === record.recordId) + 1,
+      title: record.data.title,
+      lat: record.data.lat as number,
+      lon: record.data.lon as number,
+      top: record.recordId === (ranked[0]?.votes.count ? ranked[0].record.recordId : null),
+    }))
+  const unlocated = ranked.length - mapPins.length
+
+  function setBudget(value: string) {
+    const next = Math.max(0, Math.round(Number(value) || 0))
+    if (next !== budget) void planMut.put(planId, { budget: next })
+  }
+
+  function locate() {
+    void run('locate', 'locateIdeas', (d) => `Pinned ${d.located ?? 0} places on the map`)
+  }
+
   const myRsvp = rsvpQ.records.find((r) => r.createdBy === userId)
   const going = rsvpQ.records.filter((r) => r.data.status === 'going')
 
@@ -239,6 +276,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               {plan.data.vibe && <span className="rounded-full bg-white/20 px-3 py-1">{plan.data.vibe}</span>}
               <span className="rounded-full bg-white/20 px-3 py-1">{startTime}–{endTime}</span>
+              {budget > 0 && <span className="rounded-full bg-white/20 px-3 py-1">under ${budget} / person</span>}
               <span className="rounded-full bg-white/20 px-3 py-1">hosted by {plan.data.hostName}</span>
               {locked && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#ffc447] px-3 py-1 font-semibold text-[#1f2140]">
@@ -295,9 +333,15 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
           <AddIdeaForm
             disabled={!ideaMut.ready || locked}
-            onAdd={(title, note) =>
-              ideaMut.create({ planId, title, note, url: '', source: 'member', authorName: displayName })
-            }
+            onAdd={(title, note) => {
+              void ideaMut
+                .createConfirmed({ planId, title, note, url: '', source: 'member', authorName: displayName })
+                .then(() => callAction<{ located: number }>('locateIdeas', { planId }))
+                .then((r) => {
+                  if (!r.success) toast.error('Could not pin that idea on the map', r.error)
+                })
+                .catch((err: unknown) => toast.error('Could not add idea', err instanceof Error ? err.message : String(err)))
+            }}
           />
 
           {busy === 'search' && <SkeletonRows />}
@@ -346,6 +390,11 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                             <Crown className="h-3 w-3" /> Top pick
                           </span>
                         )}
+                        {record.data.cost && (
+                          <span className="rounded-full bg-[#f3f3db] px-2 py-0.5 text-[11px] font-semibold text-[#1f2140]">
+                            {record.data.cost}
+                          </span>
+                        )}
                         {record.data.source === 'search' && <Badge variant="secondary">from web</Badge>}
                         {/^https?:\/\//i.test(record.data.url) && (
                           <a
@@ -391,6 +440,26 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
         </section>
 
         <aside className="flex flex-col gap-6 lg:sticky lg:top-6 lg:self-start">
+          {ranked.length > 0 && (
+            <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+              {mapPins.length > 0 ? (
+                <PlanMap pins={mapPins} />
+              ) : (
+                <div className="flex h-40 items-center justify-center rounded-xl bg-muted text-sm text-muted-foreground">
+                  No places on the map yet
+                </div>
+              )}
+              {unlocated > 0 && (
+                <div className="mt-2 flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+                  <span>{unlocated} idea{unlocated === 1 ? '' : 's'} not on the map</span>
+                  <Button size="sm" variant="ghost" disabled={busy !== null || locked} onClick={locate}>
+                    {busy === 'locate' ? 'Finding…' : 'Find on map'}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
           <WeatherCard
             weather={weather}
             busy={busy}
@@ -430,6 +499,18 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                 <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
                   Until
                   <Input type="time" value={endTime} disabled={!isHost} onChange={(e) => setWindow({ endTime: e.target.value })} />
+                </label>
+                <label className="flex w-24 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                  $ / person
+                  <Input
+                    key={budget}
+                    type="number"
+                    min={0}
+                    defaultValue={budget || ''}
+                    placeholder="any"
+                    disabled={!isHost}
+                    onBlur={(e) => setBudget(e.target.value)}
+                  />
                 </label>
               </div>
             )}

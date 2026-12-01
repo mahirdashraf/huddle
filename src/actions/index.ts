@@ -17,6 +17,8 @@ interface PlanRow extends Record<string, unknown> {
   weather: string
   itinerary: string
   hostName: string
+  planKey?: string
+  budget?: number
   startTime?: string
   endTime?: string
   status?: string
@@ -29,6 +31,9 @@ interface IdeaRow extends Record<string, unknown> {
   note: string
   url: string
   source: string
+  cost?: string
+  lat?: number
+  lon?: number
 }
 
 export interface WeatherSummary {
@@ -218,7 +223,7 @@ function describeCode(code: number): string {
 }
 
 /** Find real places for the plan's city + vibe and add them as ideas. */
-const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
+const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId, env }) => {
   if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
@@ -230,7 +235,8 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
   // Search returns pages ("50 things to do in X"), not venues, so the model
   // reads the page text and pulls out specific places, each tied to the page
   // it came from.
-  const query = `best places for ${plan.vibe || 'a fun day out'} in ${plan.city}`
+  const budgetNote = plan.budget ? ` on a budget under $${plan.budget} per person` : ''
+  const query = `best places for ${plan.vibe || 'a fun day out'} in ${plan.city}${budgetNote}`
   const res = await tools.integration<{ results?: ExaResult[] }>('exa/search', {
     query,
     numResults: 5,
@@ -258,9 +264,9 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
       {
         role: 'user',
         content:
-          `City: ${plan.city}\nVibe: ${plan.vibe || 'any'}\nAlready on the list (skip these): ${taken.join('; ') || 'none'}\n\n` +
+          `City: ${plan.city}\nVibe: ${plan.vibe || 'any'}\nBudget: ${plan.budget ? `$${plan.budget} per person for the whole day; prefer places that fit` : 'no limit'}\nAlready on the list (skip these): ${taken.join('; ') || 'none'}\n\n` +
           `Pick up to 6 places from the pages below that fit the vibe. Return a JSON array of ` +
-          `{"name": string, "why": string (one short sentence), "source": number (page index)}.\n\n${sources}`,
+          `{"name": string, "why": string (one short sentence), "cost": string (rough per-person cost like "Free", "~$15", "~$40"), "source": number (page index)}.\n\n${sources}`,
       },
     ],
   })
@@ -285,9 +291,16 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
       url: pages[place.source]?.url ?? '',
       source: 'search',
       authorName: 'Web search',
+      cost: place.cost.slice(0, 20),
     })
     if (!created.success) return fail(created.error)
     added++
+  }
+  try {
+    await locateMissing(tools, env, planId, plan.city)
+  } catch (err) {
+    // Places were still added; the map just lacks pins until the next locate.
+    console.error('[suggestPlaces] locate failed', err instanceof Error ? err.message : String(err))
   }
   return { success: true, data: { added } }
 }
@@ -295,6 +308,7 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
 interface ExtractedPlace {
   name: string
   why: string
+  cost: string
   source: number
 }
 
@@ -310,6 +324,7 @@ function parsePlaces(text: string): ExtractedPlace[] {
     .map((p) => ({
       name: String(p.name).trim(),
       why: typeof p.why === 'string' ? p.why.trim() : '',
+      cost: typeof p.cost === 'string' ? p.cost.trim() : '',
       source: typeof p.source === 'number' ? p.source : -1,
     }))
 }
@@ -343,7 +358,13 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools, userId }) => 
     : 'Unknown (no forecast yet).'
 
   const ideaLines = ranked
-    .map((i) => `- ${i.title} [${i.votes} vote${i.votes === 1 ? '' : 's'}]${i.note ? `: ${i.note}` : ''}`)
+    .map(
+      (i) =>
+        `- ${i.title} [${i.votes} vote${i.votes === 1 ? '' : 's'}]` +
+        `${i.cost ? ` (cost ${i.cost})` : ''}` +
+        `${typeof i.lat === 'number' && typeof i.lon === 'number' ? ` @${i.lat.toFixed(4)},${i.lon.toFixed(4)}` : ''}` +
+        `${i.note ? `: ${i.note}` : ''}`,
+    )
     .join('\n')
 
   const res = await tools.integration<ModelResponse>('anthropic/chat-completion', {
@@ -354,12 +375,14 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools, userId }) => 
       'Favor the ideas with the most votes, skip low-vote ideas if the day gets crowded, ' +
       'and move outdoor items indoors or to drier hours when the weather calls for it. ' +
       'Every stop must start and end inside the given time window; size the number of stops to fit it. ' +
+      'When ideas have coordinates (@lat,lon), order stops to keep nearby places together and avoid crossing town. ' +
+      'If a per-person budget is given, the day must fit under it: skip or swap pricey ideas, and end each line with the rough cost in parentheses, e.g. (~$15). ' +
       'Format: 3-6 lines, each "HH:MM - Activity - one short reason" in 24-hour local time. Then one line starting "Weather note:". ' +
       'Plain text only, no markdown, no preamble.',
     messages: [
       {
         role: 'user',
-        content: `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nTime window: ${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`,
+        content: `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nTime window: ${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}\nBudget: ${plan.budget ? `$${plan.budget} per person` : 'no limit'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`,
       },
     ],
   })
@@ -476,7 +499,68 @@ const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId, env })
   return { success: true, data: { sent: emails.length } }
 }
 
+const MAX_LOCATE = 12
+
+/**
+ * Geocode ideas that have no coordinates yet, using OpenStreetMap's Nominatim
+ * (free; its policy asks for an identifying User-Agent and at most one request
+ * per second, so lookups run sequentially with a pause).
+ */
+async function locateMissing(tools: ActionTools, env: Env, planId: string, city: string): Promise<number> {
+  const ideas = await tools.query<IdeaRow>('ideas', { where: { planId } })
+  if (!ideas.success) throw new Error(ideas.error)
+  const todo = ideas.data.records.filter((r) => typeof r.data.lat !== 'number').slice(0, MAX_LOCATE)
+  let located = 0
+  for (const [i, idea] of todo.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 1100))
+    const q = new URLSearchParams({ q: `${idea.data.title}, ${city}`, format: 'json', limit: '1' })
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${q.toString()}`, {
+      headers: { 'User-Agent': `Huddle/1.0 (+https://${env.APP_NAME}.app.space)` },
+    })
+    if (!res.ok) throw new Error(`Map lookup failed: ${res.status}`)
+    const hits = (await res.json()) as { lat?: string; lon?: string }[]
+    const lat = Number(hits[0]?.lat)
+    const lon = Number(hits[0]?.lon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
+    const upd = await tools.update<IdeaRow>('ideas', idea.recordId, { lat, lon })
+    if (!upd.success) throw new Error(upd.error)
+    located++
+  }
+  return located
+}
+
+/** Put map pins on any ideas that don't have coordinates yet. */
+const locateIdeas: ActionHandler<Env> = async ({ params, tools, userId, env }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
+  const planId = planIdFrom(params)
+  if (!planId) return fail('planId is required')
+  const plan = await loadPlan(tools, planId)
+  if (!plan) return fail('Plan not found')
+  try {
+    return { success: true, data: { located: await locateMissing(tools, env, planId, plan.city) } }
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err))
+  }
+}
+
+/** Backfill planKey for plans created before it existed. Sets only the
+ *  plan's own id, so it is safe for any signed-in caller. */
+const ensurePlanKey: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
+  const planId = planIdFrom(params)
+  if (!planId) return fail('planId is required')
+  const plan = await loadPlan(tools, planId)
+  if (!plan) return fail('Plan not found')
+  if (plan.planKey !== planId) {
+    const upd = await tools.update<PlanRow>('plans', planId, { planKey: planId })
+    if (!upd.success) return fail(upd.error)
+  }
+  return { success: true, data: { planKey: planId } }
+}
+
 export const actions: Record<string, ActionHandler<Env>> = {
+  ensurePlanKey,
+  locateIdeas,
   sendPlanEmail,
   fetchWeather,
   suggestPlaces,

@@ -21,6 +21,8 @@ interface Plan {
   endTime: string
   status: string
   emailedAt: string
+  planKey: string
+  budget: number
 }
 
 function todayPlus(days: number): string {
@@ -54,7 +56,7 @@ function PlansDashboard({ userId }: { userId: string }) {
   const navigate = useNavigate()
   const displayName = useDisplayName() ?? 'Someone'
   const { error } = useToast()
-  const { createConfirmed, ready } = useMutations<Plan>('plans')
+  const { createConfirmed, putConfirmed, ready } = useMutations<Plan>('plans')
   const { records, status } = useQuery<Plan>('plans', {
     where: { createdBy: userId },
     orderBy: 'createdAt',
@@ -67,6 +69,7 @@ function PlansDashboard({ userId }: { userId: string }) {
   const [vibe, setVibe] = useState('')
   const [startTime, setStartTime] = useState('10:00')
   const [endTime, setEndTime] = useState('21:00')
+  const [budget, setBudget] = useState('')
   const [saving, setSaving] = useState(false)
 
   async function onCreate(e: FormEvent) {
@@ -90,7 +93,11 @@ function PlansDashboard({ userId }: { userId: string }) {
         endTime,
         status: 'open',
         emailedAt: '',
+        planKey: '',
+        budget: Math.max(0, Math.round(Number(budget) || 0)),
       })
+      // The plan page subscribes by planKey so it receives only this plan.
+      await putConfirmed(id, { planKey: id })
       navigate(`/plan/${id}`)
     } catch (err) {
       error('Could not create plan', err instanceof Error ? err.message : String(err))
@@ -127,6 +134,10 @@ function PlansDashboard({ userId }: { userId: string }) {
               <Label htmlFor="end">Until</Label>
               <Input id="end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
             </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="budget">Budget per person (optional)</Label>
+            <Input id="budget" type="number" inputMode="numeric" min={0} max={10000} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="$ no limit" />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="vibe">Vibe (optional)</Label>

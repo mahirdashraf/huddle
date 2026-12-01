@@ -37,6 +37,11 @@ export const plansSchema: CollectionSchema = {
     { name: 'status', storage: 'text', interpretation: 'plain' },
     /** ISO time the final plan was emailed, written by sendPlanEmail */
     { name: 'emailedAt', storage: 'text', interpretation: 'plain' },
+    /** Copy of the record id, so a page can subscribe to exactly one plan
+     *  (live queries filter on data columns, not the record id). */
+    { name: 'planKey', storage: 'text', interpretation: 'plain' },
+    /** Per-person budget in USD; 0 means no limit */
+    { name: 'budget', storage: 'number', interpretation: 'plain' },
   ],
   permissions: { ...sharedPermissions },
 }
@@ -51,6 +56,11 @@ export const ideasSchema: CollectionSchema = {
     /** 'member' | 'search' */
     { name: 'source', storage: 'text', interpretation: 'plain' },
     { name: 'authorName', storage: 'text', interpretation: 'plain' },
+    /** Rough per-person cost, e.g. "Free", "~$15" */
+    { name: 'cost', storage: 'text', interpretation: 'plain' },
+    /** Coordinates from OpenStreetMap, written by the locateIdeas action */
+    { name: 'lat', storage: 'number', interpretation: 'plain' },
+    { name: 'lon', storage: 'number', interpretation: 'plain' },
   ],
   permissions: { ...sharedPermissions },
 }
