@@ -1,6 +1,7 @@
 import { isAnonymousUserId } from 'deepspace/worker'
 import type { ActionHandler, ActionResult, ActionTools } from 'deepspace/worker'
 import type { Env } from '../../worker'
+import { googleCalendarUrl, parseStops } from '../lib/calendar'
 
 /**
  * Huddle server actions. Each one reads the plan, calls one integration
@@ -382,7 +383,7 @@ function escapeHtml(text: string): string {
 }
 
 /** Host-only: email the locked plan to everyone who RSVP'd "going". */
-const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId }) => {
+const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId, env }) => {
   if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
@@ -410,15 +411,60 @@ const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId }) => {
     : 'No forecast yet'
   const timeWindow = `${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}`
   const subject = `Huddle: ${plan.title} is locked in (${plan.date})`.replace(/[\r\n]+/g, ' ')
-  const text = `${plan.title}\n${plan.city} · ${plan.date} · ${timeWindow}\nWeather: ${weatherText}\n\n${plan.itinerary}\n\nSent from Huddle by ${plan.hostName}.`
+  const origin = `https://${env.APP_NAME}.app.space`
+  const planUrl = `${origin}/plan/${planId}`
+  const googleUrl = googleCalendarUrl(plan, planUrl)
+  const icsUrl = `${origin}/api/calendar/${planId}.ics`
+  const prettyDate = new Date(`${plan.date}T12:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+  const { stops, notes } = parseStops(plan.itinerary)
+
+  const text =
+    `${plan.title}\n${plan.city} · ${prettyDate} · ${timeWindow}\nWeather: ${weatherText}\n\n${plan.itinerary}\n\n` +
+    `Open in Huddle: ${planUrl}\nAdd to Google Calendar: ${googleUrl}\nAdd to Apple Calendar / Outlook: ${icsUrl}\n\nSent from Huddle by ${plan.hostName}.`
+
+  const button = (href: string, label: string, bg: string, fg: string) =>
+    `<a href="${escapeHtml(href)}" style="display:inline-block;margin:4px 6px 4px 0;padding:11px 18px;border-radius:999px;border:2px solid ${bg === '#ffffff' ? '#e7e5cf' : bg};background:${bg};color:${fg};font-weight:bold;font-size:14px;text-decoration:none">${label}</a>`
+
+  const stopRows = stops.length
+    ? stops
+        .map(
+          (st) =>
+            `<tr><td valign="top" style="padding:10px 14px 10px 0;width:60px;font-weight:bold;color:#3d81e9;font-size:15px">${escapeHtml(st.time)}</td>` +
+            `<td style="padding:10px 0;border-bottom:1px solid #ecebfc"><div style="font-weight:bold;font-size:15px;color:#1f2140">${escapeHtml(st.activity)}</div>` +
+            (st.why ? `<div style="font-size:13px;color:#5b5d78;margin-top:2px">${escapeHtml(st.why)}</div>` : '') +
+            `</td></tr>`,
+        )
+        .join('')
+    : `<tr><td style="white-space:pre-wrap;font-size:15px;color:#1f2140">${escapeHtml(plan.itinerary)}</td></tr>`
+
   const html =
-    `<div style="font-family:Arial,sans-serif;max-width:560px;color:#1f2140">` +
-    `<div style="background:#3d81e9;color:#fff;border-radius:16px;padding:20px">` +
-    `<div style="font-size:12px;opacity:.85;text-transform:uppercase;letter-spacing:1px">${escapeHtml(plan.city)} · ${escapeHtml(plan.date)} · ${escapeHtml(timeWindow)}</div>` +
-    `<div style="font-size:24px;font-weight:bold;margin-top:4px">${escapeHtml(plan.title)}</div>` +
-    `<div style="margin-top:8px;font-size:14px">${escapeHtml(weatherText)}</div></div>` +
-    `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap;font-size:15px;line-height:1.6;padding:16px 4px">${escapeHtml(plan.itinerary)}</pre>` +
-    `<div style="font-size:12px;color:#5b5d78">Sent from Huddle by ${escapeHtml(plan.hostName)}.</div></div>`
+    `<!doctype html><html><head><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"></head>` +
+    `<body style="margin:0;padding:24px 12px;background:#fbfaf0;font-family:Helvetica,Arial,sans-serif">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto"><tr><td>` +
+    `<div style="font-size:20px;font-weight:bold;color:#3d81e9;margin-bottom:12px">Huddle</div>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#3d81e9" style="background:#3d81e9;border-radius:20px"><tr><td style="padding:24px">` +
+    `<div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#ffffff;opacity:.85">You're in · ${escapeHtml(plan.city)}</div>` +
+    `<div style="font-size:28px;font-weight:bold;color:#ffffff;margin-top:6px">${escapeHtml(plan.title)}</div>` +
+    `<div style="font-size:15px;color:#ffffff;margin-top:10px">${escapeHtml(prettyDate)} · ${escapeHtml(timeWindow)}</div>` +
+    `<div style="display:inline-block;margin-top:12px;padding:6px 12px;border-radius:999px;background:#ffc447;color:#1f2140;font-size:13px;font-weight:bold">${escapeHtml(weatherText)}</div>` +
+    `</td></tr></table>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="background:#ffffff;border-radius:20px;margin-top:14px"><tr><td style="padding:20px 24px">` +
+    `<div style="font-size:18px;font-weight:bold;color:#1f2140;margin-bottom:6px">The plan</div>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${stopRows}</table>` +
+    notes.map((n) => `<div style="margin-top:14px;padding:12px 14px;border-radius:12px;background:#f3f3db;color:#1f2140;font-size:13px">${escapeHtml(n)}</div>`).join('') +
+    `</td></tr></table>` +
+    `<div style="margin-top:18px">` +
+    button(planUrl, 'Open in Huddle', '#3d81e9', '#ffffff') +
+    button(googleUrl, 'Add to Google Calendar', '#ffffff', '#1f2140') +
+    button(icsUrl, 'Add to Apple Calendar', '#ffffff', '#1f2140') +
+    `</div>` +
+    `<div style="font-size:12px;color:#5b5d78;margin-top:18px">Sent from Huddle by ${escapeHtml(plan.hostName)} because you said you're in. The Apple Calendar link also works for Outlook.</div>` +
+    `</td></tr></table></body></html>`
 
   // One message per person so nobody sees anyone else's address.
   for (const to of emails) {

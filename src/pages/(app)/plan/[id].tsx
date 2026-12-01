@@ -10,6 +10,7 @@ import { useParams } from 'react-router-dom'
 import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
 import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
 import {
+  CalendarPlus,
   Check,
   Cloud,
   Lock,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react'
 import { Badge, Button, Input, Textarea, useToast } from '@/components/ui'
 import { callAction } from '@/lib/callAction'
+import { googleCalendarUrl } from '@/lib/calendar'
 import type { WeatherSummary } from '../../../actions'
 
 interface Plan {
@@ -473,6 +475,22 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                   <span>{going.map((r) => r.data.name).join(', ')}</span>
                 </div>
               )}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <a
+                  href={googleCalendarUrl(plan.data, window.location.href)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-border px-3 py-2 text-xs font-semibold hover:border-primary"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" /> Google Calendar
+                </a>
+                <a
+                  href={`/api/calendar/${planId}.ics`}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-border px-3 py-2 text-xs font-semibold hover:border-primary"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" /> Apple / Outlook
+                </a>
+              </div>
               {isHost && (
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4">
                   <Button

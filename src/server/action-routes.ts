@@ -36,12 +36,30 @@ import {
 } from 'deepspace/worker'
 import type { ActionResult, ActionTools, VerifyResult } from 'deepspace/worker'
 import { actions } from '../actions/index.js'
+import { buildIcs, type CalendarPlan } from '../lib/calendar.js'
 import { integrations } from '../integrations.js'
 import type { AppContext, Env } from '../../worker.js'
 
 type ResolveAuth = (req: Request, env: Env) => Promise<VerifyResult | null>
 
 export function registerActionRoutes(app: Hono<AppContext>, resolveAuth: ResolveAuth): void {
+  // Public .ics for a locked plan, so Apple Calendar / Outlook can open it from
+  // the plan email without a session. The plan id is an unguessable record id,
+  // and open (still-voting) plans are never served.
+  app.get('/api/calendar/:file', async (c) => {
+    const id = c.req.param('file').replace(/\.ics$/, '')
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return c.text('Not found', 404)
+    const tools = createActionTools(c.env, 'system', '')
+    const got = await tools.get<Record<string, unknown> & CalendarPlan & { status?: string }>('plans', id)
+    if (!got.success || got.data.record.data.status !== 'locked') return c.text('Not found', 404)
+    const planUrl = `https://${c.env.APP_NAME}.app.space/plan/${id}`
+    return c.body(buildIcs(got.data.record.data, id, planUrl), 200, {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="huddle-plan.ics"',
+      'Cache-Control': 'no-store',
+    })
+  })
+
   app.post('/api/actions/:name', async (c) => {
     const auth = await resolveAuth(c.req.raw, c.env)
     if (!auth) return c.json({ error: 'Unauthorized' }, 401)
