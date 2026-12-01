@@ -24,6 +24,7 @@ interface Plan {
   emailedAt: string
   planKey: string
   budget: number
+  members: string
 }
 
 function todayPlus(days: number): string {
@@ -127,6 +128,7 @@ function PlansDashboard({ userId }: { userId: string }) {
         emailedAt: '',
         planKey: '',
         budget: Math.max(0, Math.round(Number(budget) || 0)),
+        members: JSON.stringify([userId]),
       })
       // The plan page subscribes by planKey so it receives only this plan.
       await putConfirmed(id, { planKey: id })

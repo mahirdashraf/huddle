@@ -18,6 +18,7 @@ interface PlanRow extends Record<string, unknown> {
   itinerary: string
   hostName: string
   planKey?: string
+  members?: string
   budget?: number
   itineraryCost?: number
   startTime?: string
@@ -294,6 +295,7 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId, env })
       url: pages[place.source]?.url ?? '',
       source: 'search',
       authorName: 'Web search',
+      members: plan.members ?? '[]',
       cost: place.cost.slice(0, 20),
     })
     if (!created.success) return fail(created.error)
@@ -615,23 +617,56 @@ const enrichIdeas: ActionHandler<Env> = async ({ params, tools, userId, env }) =
   }
 }
 
-/** Backfill planKey for plans created before it existed. Sets only the
- *  plan's own id, so it is safe for any signed-in caller. */
-const ensurePlanKey: ActionHandler<Env> = async ({ params, tools, userId }) => {
+function parseMembers(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw) return []
+  try {
+    const list: unknown = JSON.parse(raw)
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const CHILD_COLLECTIONS = ['ideas', 'votes', 'rsvps'] as const
+
+/**
+ * Opening a plan's link joins it: the caller is added to the plan's members
+ * and to the members of every idea, vote and RSVP in it, which is what lets
+ * the 'collaborator' read rule show them the plan. The link (an unguessable
+ * record id) is the invite. Also backfills planKey for older plans.
+ */
+const joinPlan: ActionHandler<Env> = async ({ params, tools, userId }) => {
   if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
-  const plan = await loadPlan(tools, planId)
-  if (!plan) return fail('Plan not found')
-  if (plan.planKey !== planId) {
-    const upd = await tools.update<PlanRow>('plans', planId, { planKey: planId })
+  const got = await tools.get<PlanRow>('plans', planId)
+  if (!got.success) return fail('Plan not found')
+  const plan = got.data.record.data
+
+  const members = [...new Set([got.data.record.createdBy, ...parseMembers(plan.members), userId])]
+  const membersJson = JSON.stringify(members)
+  if (plan.members !== membersJson || plan.planKey !== planId) {
+    const upd = await tools.update<PlanRow>('plans', planId, { members: membersJson, planKey: planId })
     if (!upd.success) return fail(upd.error)
   }
-  return { success: true, data: { planKey: planId } }
+
+  for (const collection of CHILD_COLLECTIONS) {
+    const rows = await tools.query<{ members?: string }>(collection, { where: { planId }, limit: 500 })
+    if (!rows.success) return fail(rows.error)
+    for (const row of rows.data.records) {
+      const current = parseMembers(row.data.members)
+      if (members.every((m) => current.includes(m))) continue
+      const upd = await tools.update(collection, row.recordId, {
+        members: JSON.stringify([...new Set([...current, ...members])]),
+      })
+      if (!upd.success) return fail(upd.error)
+    }
+  }
+  return { success: true, data: { members: members.length } }
 }
 
 export const actions: Record<string, ActionHandler<Env>> = {
-  ensurePlanKey,
+  joinPlan,
   enrichIdeas,
   sendPlanEmail,
   fetchWeather,

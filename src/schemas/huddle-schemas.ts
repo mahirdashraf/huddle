@@ -4,22 +4,28 @@
  * people voting at once never overwrite each other, and "own" delete lets a
  * voter take back only their own vote.
  *
- * Plans are shared by link: any signed-in member can read a plan and add
- * ideas/votes to it. Weather and itinerary are written by server actions,
- * which run with RBAC off, so members only update plans they created.
+ * Plans are shared by link, but a row is only readable by its creator and the
+ * users listed in its `members` column ('collaborator' rule). Opening a plan's
+ * link calls the joinPlan action, which adds the caller to the plan and to all
+ * of its ideas, votes and RSVPs. Nobody can list or read plans they never
+ * joined. Weather and itinerary are written by server actions, which run with
+ * RBAC off, so members only update rows they created.
  */
 
 import type { CollectionSchema } from 'deepspace/schema'
 
 const sharedPermissions = {
-  viewer: { read: true, create: false, update: false, delete: false },
-  member: { read: true, create: true, update: 'own', delete: 'own' },
+  viewer: { read: 'collaborator', create: false, update: false, delete: false },
+  member: { read: 'collaborator', create: true, update: 'own', delete: 'own' },
   admin: { read: true, create: true, update: true, delete: true },
 } as const
 
 export const plansSchema: CollectionSchema = {
   name: 'plans',
+  collaboratorsField: 'members',
   columns: [
+    /** JSON array of user ids who joined the plan; only they (and the row's creator) can read the row */
+    { name: 'members', storage: 'text', interpretation: 'plain' },
     { name: 'title', storage: 'text', interpretation: 'plain' },
     { name: 'city', storage: 'text', interpretation: 'plain' },
     /** YYYY-MM-DD */
@@ -50,7 +56,10 @@ export const plansSchema: CollectionSchema = {
 
 export const ideasSchema: CollectionSchema = {
   name: 'ideas',
+  collaboratorsField: 'members',
   columns: [
+    /** JSON array of user ids who joined the plan; only they (and the row's creator) can read the row */
+    { name: 'members', storage: 'text', interpretation: 'plain' },
     { name: 'planId', storage: 'text', interpretation: 'plain' },
     { name: 'title', storage: 'text', interpretation: 'plain' },
     { name: 'note', storage: 'text', interpretation: 'plain' },
@@ -73,14 +82,17 @@ export const ideasSchema: CollectionSchema = {
 
 export const votesSchema: CollectionSchema = {
   name: 'votes',
+  collaboratorsField: 'members',
   columns: [
+    /** JSON array of user ids who joined the plan; only they (and the row's creator) can read the row */
+    { name: 'members', storage: 'text', interpretation: 'plain' },
     { name: 'planId', storage: 'text', interpretation: 'plain' },
     { name: 'ideaId', storage: 'text', interpretation: 'plain' },
     { name: 'voterName', storage: 'text', interpretation: 'plain' },
   ],
   permissions: {
-    viewer: { read: true, create: false, update: false, delete: false },
-    member: { read: true, create: true, update: false, delete: 'own' },
+    viewer: { read: 'collaborator', create: false, update: false, delete: false },
+    member: { read: 'collaborator', create: true, update: false, delete: 'own' },
     admin: { read: true, create: true, update: true, delete: true },
   },
 }
@@ -89,7 +101,10 @@ export const votesSchema: CollectionSchema = {
  *  sendPlanEmail action looks them up server-side from `users`. */
 export const rsvpsSchema: CollectionSchema = {
   name: 'rsvps',
+  collaboratorsField: 'members',
   columns: [
+    /** JSON array of user ids who joined the plan; only they (and the row's creator) can read the row */
+    { name: 'members', storage: 'text', interpretation: 'plain' },
     { name: 'planId', storage: 'text', interpretation: 'plain' },
     /** 'going' | 'maybe' | 'out' */
     { name: 'status', storage: 'text', interpretation: 'plain' },

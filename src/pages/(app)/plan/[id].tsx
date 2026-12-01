@@ -48,6 +48,7 @@ interface Plan {
   status?: string
   emailedAt?: string
   planKey?: string
+  members?: string
   budget?: number
   itineraryCost?: number
 }
@@ -59,6 +60,7 @@ interface Idea {
   url: string
   source: string
   authorName: string
+  members?: string
   cost?: string
   costUsd?: number
   costSource?: string
@@ -70,12 +72,14 @@ interface Vote {
   planId: string
   ideaId: string
   voterName: string
+  members?: string
 }
 
 interface Rsvp {
   planId: string
   status: RsvpStatus
   name: string
+  members?: string
 }
 
 type RsvpStatus = 'going' | 'maybe' | 'out'
@@ -119,7 +123,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   // Live queries filter on data columns, not the record id, so each plan
   // carries its own id in planKey and this page subscribes to just that one.
   const plansQ = useQuery<Plan>('plans', { where: { planKey: planId } })
-  const [keyCheck, setKeyCheck] = useState<'idle' | 'pending' | 'done'>('idle')
+  const [joined, setJoined] = useState<'pending' | 'done' | 'failed'>('pending')
   const ideasQ = useQuery<Idea>('ideas', { where: { planId }, orderBy: 'createdAt', orderDir: 'asc' })
   const votesQ = useQuery<Vote>('votes', { where: { planId } })
   const ideaMut = useMutations<Idea>('ideas')
@@ -130,12 +134,17 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
   const plan = plansQ.records.find((r) => r.recordId === planId)
 
-  // Plans made before planKey existed get it backfilled on first open.
+  // Opening the link joins the plan; until then the read rules hide it.
   useEffect(() => {
-    if (plansQ.status !== 'ready' || plan || keyCheck !== 'idle') return
-    setKeyCheck('pending')
-    void callAction('ensurePlanKey', { planId }).then(() => setKeyCheck('done'))
-  }, [plansQ.status, plan, keyCheck, planId])
+    let cancelled = false
+    void callAction('joinPlan', { planId }).then((r) => {
+      if (!cancelled) setJoined(r.success ? 'done' : 'failed')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [planId])
+  const members = plan?.data.members || '[]'
 
 
   const { ranked, maxVotes, people } = useMemo(() => {
@@ -190,7 +199,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
   function toggleVote(ideaId: string, mine: string | null) {
     if (mine) void voteMut.remove(mine)
-    else void voteMut.create({ planId, ideaId, voterName: displayName })
+    else void voteMut.create({ planId, ideaId, voterName: displayName, members })
   }
 
   async function copyInvite() {
@@ -202,11 +211,14 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
     }
   }
 
-  if (plansQ.status === 'loading' || (!plan && keyCheck !== 'done')) {
-    return <p className="p-10 text-center text-muted-foreground">Loading plan…</p>
-  }
+  // After joining, the plan arrives over the live connection a moment later,
+  // so only a failed join means the plan really doesn't exist.
   if (!plan) {
-    return <p className="p-10 text-center text-muted-foreground">This plan doesn't exist or was deleted.</p>
+    return (
+      <p className="p-10 text-center text-muted-foreground">
+        {joined === 'failed' ? "This plan doesn't exist or was deleted." : 'Loading plan…'}
+      </p>
+    )
   }
 
   const weather = parseWeather(plan.data.weather)
@@ -247,7 +259,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
 
   function setRsvp(status: RsvpStatus) {
     if (myRsvp) void rsvpMut.put(myRsvp.recordId, { status, name: displayName })
-    else void rsvpMut.create({ planId, status, name: displayName })
+    else void rsvpMut.create({ planId, status, name: displayName, members })
   }
 
   function setLocked(next: boolean) {
@@ -343,7 +355,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             disabled={!ideaMut.ready || locked}
             onAdd={(title, note) => {
               void ideaMut
-                .createConfirmed({ planId, title, note, url: '', source: 'member', authorName: displayName })
+                .createConfirmed({ planId, title, note, url: '', source: 'member', authorName: displayName, members })
                 .then(() => callAction<{ located: number }>('enrichIdeas', { planId }))
                 .then((r) => {
                   if (!r.success) toast.error('Could not look up price or map pin', r.error)
