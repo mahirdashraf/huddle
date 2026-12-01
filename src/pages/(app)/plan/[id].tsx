@@ -53,7 +53,7 @@ interface Vote {
   voterName: string
 }
 
-type Busy = null | 'weather' | 'search' | 'itinerary'
+type Busy = null | 'weather' | 'search' | 'itinerary' | 'auto'
 
 const AVATAR_COLORS = ['#ffc447', '#ff97cf', '#b1abf0', '#8ec1ff', '#ffd98a', '#f7b6dd']
 
@@ -82,6 +82,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const displayName = useDisplayName() ?? 'Someone'
   const toast = useToast()
   const [busy, setBusy] = useState<Busy>(null)
+  const [autoStep, setAutoStep] = useState<string | null>(null)
 
   // useQuery filters on data columns only, not the record id, so the plan is
   // picked out of the plans list client-side.
@@ -117,6 +118,30 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
     setBusy(null)
     if (res.success) toast.success(okMessage(res.data))
     else toast.error('Something went wrong', res.error)
+  }
+
+  /** One click: find places if the list is thin, check weather, then draft. */
+  async function planForMe() {
+    setBusy('auto')
+    const steps: { name: string; label: string; skip?: boolean }[] = [
+      { name: 'suggestPlaces', label: 'Finding places', skip: ideasQ.records.length >= 3 },
+      { name: 'fetchWeather', label: 'Checking the weather' },
+      { name: 'draftItinerary', label: 'Drafting the day' },
+    ]
+    for (const step of steps) {
+      if (step.skip) continue
+      setAutoStep(step.label)
+      const res = await callAction<Record<string, unknown>>(step.name, { planId }, { timeoutMs: 60_000 })
+      if (!res.success) {
+        setBusy(null)
+        setAutoStep(null)
+        toast.error(`${step.label} failed`, res.error)
+        return
+      }
+    }
+    setBusy(null)
+    setAutoStep(null)
+    toast.success('Your day is planned', 'Vote and redraft any time.')
   }
 
   function toggleVote(ideaId: string, mine: string | null) {
@@ -173,9 +198,19 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                 <span className="text-xs opacity-90">{people.length} in the huddle</span>
               </div>
             )}
-            <Button onClick={copyInvite} className="bg-white text-primary hover:bg-white/90">
-              <Link2 className="mr-2 h-4 w-4" /> Copy invite link
-            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                onClick={planForMe}
+                disabled={busy !== null}
+                className="bg-[#ffc447] font-semibold text-[#1f2140] hover:bg-[#ffd36f]"
+              >
+                <Sparkles className="mr-2 h-4 w-4" />
+                {busy === 'auto' ? `${autoStep ?? 'Working'}…` : 'Plan it for me'}
+              </Button>
+              <Button onClick={copyInvite} className="bg-white text-primary hover:bg-white/90">
+                <Link2 className="mr-2 h-4 w-4" /> Copy invite link
+              </Button>
+            </div>
           </div>
         </div>
       </header>
