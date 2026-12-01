@@ -41,7 +41,7 @@ export default function Landing() {
             <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
               It's time the trip
               <br />
-              <span className="text-primary">made it out of the group chat.</span>
+              <span className="text-primary">made it out of the group&nbsp;chat.</span>
             </h1>
             <p className="mt-6 max-w-lg text-lg text-muted-foreground">
               Start a plan, share the link, and everyone pitches ideas and votes in real time. Huddle
