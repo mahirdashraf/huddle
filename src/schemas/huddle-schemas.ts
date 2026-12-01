@@ -30,6 +30,13 @@ export const plansSchema: CollectionSchema = {
     { name: 'weather', storage: 'text', interpretation: 'plain' },
     /** Plain text itinerary, written by the draftItinerary action */
     { name: 'itinerary', storage: 'text', interpretation: 'plain' },
+    /** HH:MM window the day must fit in */
+    { name: 'startTime', storage: 'text', interpretation: 'plain' },
+    { name: 'endTime', storage: 'text', interpretation: 'plain' },
+    /** 'open' while the group is voting, 'locked' once the host commits */
+    { name: 'status', storage: 'text', interpretation: 'plain' },
+    /** ISO time the final plan was emailed, written by sendPlanEmail */
+    { name: 'emailedAt', storage: 'text', interpretation: 'plain' },
   ],
   permissions: { ...sharedPermissions },
 }
@@ -60,4 +67,17 @@ export const votesSchema: CollectionSchema = {
     member: { read: true, create: true, update: false, delete: 'own' },
     admin: { read: true, create: true, update: true, delete: true },
   },
+}
+
+/** One row per (user, plan). Email addresses are never stored here; the
+ *  sendPlanEmail action looks them up server-side from `users`. */
+export const rsvpsSchema: CollectionSchema = {
+  name: 'rsvps',
+  columns: [
+    { name: 'planId', storage: 'text', interpretation: 'plain' },
+    /** 'going' | 'maybe' | 'out' */
+    { name: 'status', storage: 'text', interpretation: 'plain' },
+    { name: 'name', storage: 'text', interpretation: 'plain' },
+  ],
+  permissions: { ...sharedPermissions },
 }

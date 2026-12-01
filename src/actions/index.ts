@@ -14,6 +14,11 @@ interface PlanRow extends Record<string, unknown> {
   vibe: string
   weather: string
   itinerary: string
+  hostName: string
+  startTime?: string
+  endTime?: string
+  status?: string
+  emailedAt?: string
 }
 
 interface IdeaRow extends Record<string, unknown> {
@@ -337,12 +342,13 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools }) => {
       'You plan group outings. Write a short, practical itinerary for one day. ' +
       'Favor the ideas with the most votes, skip low-vote ideas if the day gets crowded, ' +
       'and move outdoor items indoors or to drier hours when the weather calls for it. ' +
-      'Format: 4-6 lines, each "HH:MM - Activity - one short reason". Then one line starting "Weather note:". ' +
+      'Every stop must start and end inside the given time window; size the number of stops to fit it. ' +
+      'Format: 3-6 lines, each "HH:MM - Activity - one short reason" in 24-hour local time. Then one line starting "Weather note:". ' +
       'Plain text only, no markdown, no preamble.',
     messages: [
       {
         role: 'user',
-        content: `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`,
+        content: `Plan: ${plan.title}\nCity: ${plan.city}\nDate: ${plan.date}\nVibe: ${plan.vibe || 'any'}\nTime window: ${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}\nWeather: ${weatherLine}\n\nIdeas (with group votes):\n${ideaLines}`,
       },
     ],
   })
@@ -359,7 +365,62 @@ const draftItinerary: ActionHandler<Env> = async ({ params, tools }) => {
   return { success: true, data: { itinerary: text } }
 }
 
+const MAX_RECIPIENTS = 25
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
+}
+
+/** Host-only: email the locked plan to everyone who RSVP'd "going". */
+const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  const planId = planIdFrom(params)
+  if (!planId) return fail('planId is required')
+  const got = await tools.get<PlanRow>('plans', planId)
+  if (!got.success) return fail('Plan not found')
+  const { data: plan, createdBy } = got.data.record
+  // Actions run with RBAC off, so ownership is checked here explicitly.
+  if (createdBy !== userId) return fail('Only the host can email the plan.')
+  if (plan.status !== 'locked' || !plan.itinerary) return fail('Lock in a drafted plan before emailing it.')
+
+  const rsvps = await tools.query<{ status: string }>('rsvps', { where: { planId, status: 'going' } })
+  if (!rsvps.success) return fail(rsvps.error)
+  const userIds = [...new Set([userId, ...rsvps.data.records.map((r) => r.createdBy)])].slice(0, MAX_RECIPIENTS)
+
+  const emails: string[] = []
+  for (const id of userIds) {
+    const u = await tools.get<{ email?: string }>('users', id)
+    if (u.success && u.data.record.data.email) emails.push(u.data.record.data.email)
+  }
+  if (emails.length === 0) return fail('No email addresses found for the people going.')
+
+  const weather = parseWeather(plan.weather)
+  const weatherText = weather?.available
+    ? `${weather.high}° / ${weather.low}°F, ${weather.conditions?.join(', ')}${weather.source === 'typical' ? ' (estimate from last year)' : ''}`
+    : 'No forecast yet'
+  const timeWindow = `${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}`
+  const subject = `Huddle: ${plan.title} is locked in (${plan.date})`
+  const text = `${plan.title}\n${plan.city} · ${plan.date} · ${timeWindow}\nWeather: ${weatherText}\n\n${plan.itinerary}\n\nSent from Huddle by ${plan.hostName}.`
+  const html =
+    `<div style="font-family:Arial,sans-serif;max-width:560px;color:#1f2140">` +
+    `<div style="background:#3d81e9;color:#fff;border-radius:16px;padding:20px">` +
+    `<div style="font-size:12px;opacity:.85;text-transform:uppercase;letter-spacing:1px">${escapeHtml(plan.city)} · ${escapeHtml(plan.date)} · ${escapeHtml(timeWindow)}</div>` +
+    `<div style="font-size:24px;font-weight:bold;margin-top:4px">${escapeHtml(plan.title)}</div>` +
+    `<div style="margin-top:8px;font-size:14px">${escapeHtml(weatherText)}</div></div>` +
+    `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap;font-size:15px;line-height:1.6;padding:16px 4px">${escapeHtml(plan.itinerary)}</pre>` +
+    `<div style="font-size:12px;color:#5b5d78">Sent from Huddle by ${escapeHtml(plan.hostName)}.</div></div>`
+
+  // One message per person so nobody sees anyone else's address.
+  for (const to of emails) {
+    const sent = await tools.integration('email/send', { to, subject, text, html })
+    if (!sent.success) return fail(`Email failed: ${sent.error}`)
+  }
+  const upd = await tools.update<PlanRow>('plans', planId, { emailedAt: new Date().toISOString() })
+  if (!upd.success) return fail(upd.error)
+  return { success: true, data: { sent: emails.length } }
+}
+
 export const actions: Record<string, ActionHandler<Env>> = {
+  sendPlanEmail,
   fetchWeather,
   suggestPlaces,
   draftItinerary,

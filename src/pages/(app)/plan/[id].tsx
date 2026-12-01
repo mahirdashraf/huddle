@@ -10,7 +10,11 @@ import { useParams } from 'react-router-dom'
 import { useAuthProfileReady, useDisplayName, useMutations, useQuery } from 'deepspace'
 import { SignInOverlay, SIGN_IN_HINT } from '@/components/SignInOverlay'
 import {
+  Check,
   Cloud,
+  Lock,
+  Mail,
+  Unlock,
   CloudRain,
   CloudSnow,
   CloudSun,
@@ -36,6 +40,10 @@ interface Plan {
   hostName: string
   weather: string
   itinerary: string
+  startTime?: string
+  endTime?: string
+  status?: string
+  emailedAt?: string
 }
 
 interface Idea {
@@ -53,7 +61,21 @@ interface Vote {
   voterName: string
 }
 
-type Busy = null | 'weather' | 'search' | 'itinerary' | 'auto'
+interface Rsvp {
+  planId: string
+  status: RsvpStatus
+  name: string
+}
+
+type RsvpStatus = 'going' | 'maybe' | 'out'
+
+const RSVP_OPTIONS: { value: RsvpStatus; label: string }[] = [
+  { value: 'going', label: "I'm in" },
+  { value: 'maybe', label: 'Maybe' },
+  { value: 'out', label: "Can't make it" },
+]
+
+type Busy = null | 'weather' | 'search' | 'itinerary' | 'auto' | 'email'
 
 const AVATAR_COLORS = ['#ffc447', '#ff97cf', '#b1abf0', '#8ec1ff', '#ffd98a', '#f7b6dd']
 
@@ -91,6 +113,9 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   const votesQ = useQuery<Vote>('votes', { where: { planId } })
   const ideaMut = useMutations<Idea>('ideas')
   const voteMut = useMutations<Vote>('votes')
+  const rsvpQ = useQuery<Rsvp>('rsvps', { where: { planId } })
+  const rsvpMut = useMutations<Rsvp>('rsvps')
+  const planMut = useMutations<Plan>('plans')
 
   const plan = plansQ.records.find((r) => r.recordId === planId)
 
@@ -166,6 +191,34 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
   }
 
   const weather = parseWeather(plan.data.weather)
+  const isHost = plan.createdBy === userId
+  const locked = plan.data.status === 'locked'
+  const startTime = plan.data.startTime || '10:00'
+  const endTime = plan.data.endTime || '21:00'
+  const myRsvp = rsvpQ.records.find((r) => r.createdBy === userId)
+  const going = rsvpQ.records.filter((r) => r.data.status === 'going')
+
+  function setRsvp(status: RsvpStatus) {
+    if (myRsvp) void rsvpMut.put(myRsvp.recordId, { status, name: displayName })
+    else void rsvpMut.create({ planId, status, name: displayName })
+  }
+
+  function setLocked(next: boolean) {
+    planMut.putConfirmed(planId, { status: next ? 'locked' : 'open' }).then(
+      () => toast.success(next ? 'Plan locked in' : 'Plan reopened', next ? 'Friends can now RSVP.' : 'Voting is open again.'),
+      (err: unknown) => toast.error('Could not update plan', err instanceof Error ? err.message : String(err)),
+    )
+  }
+
+  function setWindow(patch: { startTime?: string; endTime?: string }) {
+    const next = { startTime, endTime, ...patch }
+    if (!next.startTime || !next.endTime) return
+    if (next.startTime >= next.endTime) {
+      toast.error('Check the times', 'The day has to end after it starts.')
+      return
+    }
+    void planMut.put(planId, patch)
+  }
   const topId = ranked[0] && ranked[0].votes.count > 0 ? ranked[0].record.recordId : null
 
   return (
@@ -183,7 +236,13 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               {plan.data.vibe && <span className="rounded-full bg-white/20 px-3 py-1">{plan.data.vibe}</span>}
+              <span className="rounded-full bg-white/20 px-3 py-1">{startTime}–{endTime}</span>
               <span className="rounded-full bg-white/20 px-3 py-1">hosted by {plan.data.hostName}</span>
+              {locked && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#ffc447] px-3 py-1 font-semibold text-[#1f2140]">
+                  <Lock className="h-3.5 w-3.5" /> Locked in · {going.length} going
+                </span>
+              )}
               {weather?.available && (
                 <span className="rounded-full bg-white/20 px-3 py-1">
                   {weather.high}° / {weather.low}°F
@@ -201,7 +260,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 onClick={planForMe}
-                disabled={busy !== null}
+                disabled={busy !== null || locked}
                 className="bg-[#ffc447] font-semibold text-[#1f2140] hover:bg-[#ffd36f]"
               >
                 <Sparkles className="mr-2 h-4 w-4" />
@@ -224,7 +283,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
             <Button
               variant="outline"
               size="sm"
-              disabled={busy !== null}
+              disabled={busy !== null || locked}
               onClick={() => run('search', 'suggestPlaces', (d) => `Added ${d.added ?? 0} places from the web`)}
             >
               <Search className="mr-2 h-4 w-4" />
@@ -233,7 +292,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
           </div>
 
           <AddIdeaForm
-            disabled={!ideaMut.ready}
+            disabled={!ideaMut.ready || locked}
             onAdd={(title, note) =>
               ideaMut.create({ planId, title, note, url: '', source: 'member', authorName: displayName })
             }
@@ -264,7 +323,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                     <button
                       type="button"
                       onClick={() => toggleVote(record.recordId, votes.mine)}
-                      disabled={!voteMut.ready}
+                      disabled={!voteMut.ready || locked}
                       aria-pressed={!!votes.mine}
                       aria-label={votes.mine ? 'Remove your vote' : 'Vote for this idea'}
                       className={`flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-xl border-2 text-sm transition-all active:scale-95 ${
@@ -343,7 +402,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
               </h2>
               <Button
                 size="sm"
-                disabled={busy !== null || ranked.length === 0}
+                disabled={busy !== null || ranked.length === 0 || locked}
                 onClick={() => run('itinerary', 'draftItinerary', () => 'Itinerary drafted')}
               >
                 {busy === 'itinerary' ? 'Drafting…' : plan.data.itinerary ? 'Redraft' : 'Draft from votes'}
@@ -359,7 +418,82 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                 schedule that works around the weather.
               </p>
             )}
+
+            {!locked && (
+              <div className="mt-5 flex items-end gap-3 border-t border-border pt-4">
+                <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                  From
+                  <Input type="time" value={startTime} disabled={!isHost} onChange={(e) => setWindow({ startTime: e.target.value })} />
+                </label>
+                <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                  Until
+                  <Input type="time" value={endTime} disabled={!isHost} onChange={(e) => setWindow({ endTime: e.target.value })} />
+                </label>
+              </div>
+            )}
+
+            {isHost && !locked && plan.data.itinerary && (
+              <Button className="mt-4 w-full" onClick={() => setLocked(true)} disabled={!planMut.ready}>
+                <Lock className="mr-2 h-4 w-4" /> Lock it in
+              </Button>
+            )}
+            {!isHost && !locked && plan.data.itinerary && (
+              <p className="mt-4 text-xs text-muted-foreground">Waiting for {plan.data.hostName} to lock in the plan.</p>
+            )}
           </div>
+
+          {locked && (
+            <div className="animate-rise rounded-2xl border-2 border-primary bg-card p-5 shadow-sm" data-testid="rsvp-card">
+              <h2 className="font-display text-xl font-bold">Are you in?</h2>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {RSVP_OPTIONS.map((o) => {
+                  const count = rsvpQ.records.filter((r) => r.data.status === o.value).length
+                  const active = myRsvp?.data.status === o.value
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      onClick={() => setRsvp(o.value)}
+                      disabled={!rsvpMut.ready}
+                      aria-pressed={active}
+                      className={`rounded-xl border-2 px-2 py-2.5 text-sm font-semibold transition-all active:scale-95 ${
+                        active ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:border-primary'
+                      }`}
+                    >
+                      {active && <Check className="mr-1 inline h-3.5 w-3.5" />}
+                      {o.label}
+                      <span className="block text-xs font-normal opacity-80">{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {going.length > 0 && (
+                <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                  <AvatarStack names={going.map((r) => r.data.name)} ring="border-card" small />
+                  <span>{going.map((r) => r.data.name).join(', ')}</span>
+                </div>
+              )}
+              {isHost && (
+                <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4">
+                  <Button
+                    disabled={busy !== null}
+                    onClick={() => run('email', 'sendPlanEmail', (d) => `Emailed the plan to ${d.sent ?? 0} people`)}
+                  >
+                    <Mail className="mr-2 h-4 w-4" />
+                    {busy === 'email' ? 'Sending…' : `Email the plan to everyone going (${going.length})`}
+                  </Button>
+                  {plan.data.emailedAt && (
+                    <p className="text-center text-xs text-muted-foreground">
+                      Last sent {new Date(plan.data.emailedAt).toLocaleString()}
+                    </p>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => setLocked(false)} disabled={!planMut.ready}>
+                    <Unlock className="mr-2 h-4 w-4" /> Reopen voting
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>

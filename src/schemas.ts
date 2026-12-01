@@ -10,7 +10,7 @@
 import type { CollectionSchema } from 'deepspace/schema'
 import { usersSchema } from './schemas/users-schema'
 import { settingsSchema } from './schemas/admin-schema'
-import { plansSchema, ideasSchema, votesSchema } from './schemas/huddle-schemas'
+import { plansSchema, ideasSchema, votesSchema, rsvpsSchema } from './schemas/huddle-schemas'
 
 export const schemas: CollectionSchema[] = [
   usersSchema,
@@ -18,4 +18,5 @@ export const schemas: CollectionSchema[] = [
   plansSchema,
   ideasSchema,
   votesSchema,
+  rsvpsSchema,
 ]

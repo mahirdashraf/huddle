@@ -17,6 +17,10 @@ interface Plan {
   hostName: string
   weather: string
   itinerary: string
+  startTime: string
+  endTime: string
+  status: string
+  emailedAt: string
 }
 
 function todayPlus(days: number): string {
@@ -61,11 +65,17 @@ function PlansDashboard({ userId }: { userId: string }) {
   const [city, setCity] = useState('')
   const [date, setDate] = useState(todayPlus(2))
   const [vibe, setVibe] = useState('')
+  const [startTime, setStartTime] = useState('10:00')
+  const [endTime, setEndTime] = useState('21:00')
   const [saving, setSaving] = useState(false)
 
   async function onCreate(e: FormEvent) {
     e.preventDefault()
     if (!title.trim() || !city.trim() || !date) return
+    if (startTime >= endTime) {
+      error('Check the times', 'The day has to end after it starts.')
+      return
+    }
     setSaving(true)
     try {
       const id = await createConfirmed({
@@ -76,6 +86,10 @@ function PlansDashboard({ userId }: { userId: string }) {
         hostName: displayName,
         weather: '',
         itinerary: '',
+        startTime,
+        endTime,
+        status: 'open',
+        emailedAt: '',
       })
       navigate(`/plan/${id}`)
     } catch (err) {
@@ -103,6 +117,16 @@ function PlansDashboard({ userId }: { userId: string }) {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="date">Date</Label>
             <Input id="date" type="date" value={date} min={todayPlus(0)} onChange={(e) => setDate(e.target.value)} required />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="start">From</Label>
+              <Input id="start" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="end">Until</Label>
+              <Input id="end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="vibe">Vibe (optional)</Label>
@@ -135,7 +159,9 @@ function PlansDashboard({ userId }: { userId: string }) {
                     {r.data.vibe ? ` · ${r.data.vibe}` : ''}
                   </div>
                 </div>
-                {r.data.itinerary && (
+                {r.data.status === 'locked' ? (
+                  <span className="rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">Locked in</span>
+                ) : r.data.itinerary && (
                   <span className="rounded-full bg-[#ffc447] text-[#1f2140] px-2.5 py-1 text-xs font-semibold">Planned</span>
                 )}
               </Link>
