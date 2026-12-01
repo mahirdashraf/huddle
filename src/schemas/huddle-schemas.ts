@@ -1,0 +1,63 @@
+/**
+ * Huddle schemas — a plan, the ideas proposed for it, and one vote row per
+ * (user, idea). Votes are their own rows (not a counter on the idea) so two
+ * people voting at once never overwrite each other, and "own" delete lets a
+ * voter take back only their own vote.
+ *
+ * Plans are shared by link: any signed-in member can read a plan and add
+ * ideas/votes to it. Weather and itinerary are written by server actions,
+ * which run with RBAC off, so members only update plans they created.
+ */
+
+import type { CollectionSchema } from 'deepspace/schema'
+
+const sharedPermissions = {
+  viewer: { read: true, create: false, update: false, delete: false },
+  member: { read: true, create: true, update: 'own', delete: 'own' },
+  admin: { read: true, create: true, update: true, delete: true },
+} as const
+
+export const plansSchema: CollectionSchema = {
+  name: 'plans',
+  columns: [
+    { name: 'title', storage: 'text', interpretation: 'plain' },
+    { name: 'city', storage: 'text', interpretation: 'plain' },
+    /** YYYY-MM-DD */
+    { name: 'date', storage: 'text', interpretation: 'plain' },
+    { name: 'vibe', storage: 'text', interpretation: 'plain' },
+    { name: 'hostName', storage: 'text', interpretation: 'plain' },
+    /** JSON: WeatherSummary, written by the fetchWeather action */
+    { name: 'weather', storage: 'text', interpretation: 'plain' },
+    /** Plain text itinerary, written by the draftItinerary action */
+    { name: 'itinerary', storage: 'text', interpretation: 'plain' },
+  ],
+  permissions: { ...sharedPermissions },
+}
+
+export const ideasSchema: CollectionSchema = {
+  name: 'ideas',
+  columns: [
+    { name: 'planId', storage: 'text', interpretation: 'plain' },
+    { name: 'title', storage: 'text', interpretation: 'plain' },
+    { name: 'note', storage: 'text', interpretation: 'plain' },
+    { name: 'url', storage: 'text', interpretation: 'plain' },
+    /** 'member' | 'search' */
+    { name: 'source', storage: 'text', interpretation: 'plain' },
+    { name: 'authorName', storage: 'text', interpretation: 'plain' },
+  ],
+  permissions: { ...sharedPermissions },
+}
+
+export const votesSchema: CollectionSchema = {
+  name: 'votes',
+  columns: [
+    { name: 'planId', storage: 'text', interpretation: 'plain' },
+    { name: 'ideaId', storage: 'text', interpretation: 'plain' },
+    { name: 'voterName', storage: 'text', interpretation: 'plain' },
+  ],
+  permissions: {
+    viewer: { read: true, create: false, update: false, delete: false },
+    member: { read: true, create: true, update: false, delete: 'own' },
+    admin: { read: true, create: true, update: true, delete: true },
+  },
+}
