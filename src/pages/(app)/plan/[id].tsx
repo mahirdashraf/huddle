@@ -504,8 +504,8 @@ function Itinerary({ text }: { text: string }) {
         {stops.map((line, i) => {
           const [time, activity, ...why] = line.split(/\s+[-–—]\s+/)
           return (
-            <li key={i} className="animate-rise mb-5 ml-5 last:mb-0" style={{ animationDelay: `${i * 70}ms` }}>
-              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 border-card bg-primary" />
+            <li key={i} className="animate-rise relative mb-5 ml-5 last:mb-0" style={{ animationDelay: `${i * 70}ms` }}>
+              <span className="absolute -left-[27px] top-0.5 h-3 w-3 rounded-full border-2 border-card bg-primary" />
               <p className="text-xs font-bold text-primary">{time}</p>
               <p className="font-semibold">{activity ?? line}</p>
               {why.length > 0 && <p className="text-sm text-muted-foreground">{why.join(' - ')}</p>}

@@ -214,29 +214,62 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools }) => {
   const plan = await loadPlan(tools, planId)
   if (!plan) return fail('Plan not found')
 
+  // Search returns pages ("50 things to do in X"), not venues, so the model
+  // reads the page text and pulls out specific places, each tied to the page
+  // it came from.
   const query = `best places for ${plan.vibe || 'a fun day out'} in ${plan.city}`
   const res = await tools.integration<{ results?: ExaResult[] }>('exa/search', {
     query,
-    numResults: 6,
+    numResults: 5,
     type: 'auto',
-    contents: { summary: { query: `What is this place and why go there? One sentence.` } },
+    contents: { text: { maxCharacters: 4000 } },
   })
   if (!res.success) return fail(`Search failed: ${res.error}`)
+  const pages = (res.data.results ?? []).filter((r) => r.url && r.text)
+  if (pages.length === 0) return fail(`No search results for ${plan.city}.`)
 
   const existing = await tools.query<IdeaRow>('ideas', { where: { planId } })
   if (!existing.success) return fail(existing.error)
-  const seen = new Set(existing.data.records.map((r) => r.data.url).filter(Boolean))
+  const taken = existing.data.records.map((r) => r.data.title)
 
+  const sources = pages
+    .map((p, i) => `[${i}] ${p.title ?? ''} (${p.url})\n${(p.text ?? '').slice(0, 4000)}`)
+    .join('\n\n')
+  const llm = await tools.integration<ModelResponse>('anthropic/chat-completion', {
+    model: ITINERARY_MODEL,
+    max_tokens: 900,
+    system:
+      'You extract specific, real, currently operating venues or spots (a named park, museum, restaurant, market, trail) ' +
+      'from web pages. Never return generic categories or article titles. Answer with JSON only.',
+    messages: [
+      {
+        role: 'user',
+        content:
+          `City: ${plan.city}\nVibe: ${plan.vibe || 'any'}\nAlready on the list (skip these): ${taken.join('; ') || 'none'}\n\n` +
+          `Pick up to 6 places from the pages below that fit the vibe. Return a JSON array of ` +
+          `{"name": string, "why": string (one short sentence), "source": number (page index)}.\n\n${sources}`,
+      },
+    ],
+  })
+  if (!llm.success) return fail(`Place extraction failed: ${llm.error}`)
+
+  let places: ExtractedPlace[]
+  try {
+    places = parsePlaces((llm.data.content ?? []).map((c) => c.text ?? '').join(''))
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err))
+  }
+  const seen = new Set(taken.map((t) => t.toLowerCase()))
   let added = 0
-  for (const r of res.data.results ?? []) {
-    if (!r.url || !r.title || seen.has(r.url)) continue
-    seen.add(r.url)
-    const note = (r.summary ?? r.text ?? '').trim().slice(0, 280)
+  for (const place of places) {
+    const key = place.name.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
     const created = await tools.create<IdeaRow>('ideas', {
       planId,
-      title: r.title.slice(0, 120),
-      note,
-      url: r.url,
+      title: place.name.slice(0, 120),
+      note: place.why.slice(0, 280),
+      url: pages[place.source]?.url ?? '',
       source: 'search',
       authorName: 'Web search',
     })
@@ -244,6 +277,28 @@ const suggestPlaces: ActionHandler<Env> = async ({ params, tools }) => {
     added++
   }
   return { success: true, data: { added } }
+}
+
+interface ExtractedPlace {
+  name: string
+  why: string
+  source: number
+}
+
+function parsePlaces(text: string): ExtractedPlace[] {
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  if (start === -1 || end <= start) throw new Error('Place extraction returned no JSON list.')
+  const raw: unknown = JSON.parse(text.slice(start, end + 1))
+  if (!Array.isArray(raw)) throw new Error('Place extraction did not return a list.')
+  return raw
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+    .filter((p) => typeof p.name === 'string' && p.name.trim().length > 0)
+    .map((p) => ({
+      name: String(p.name).trim(),
+      why: typeof p.why === 'string' ? p.why.trim() : '',
+      source: typeof p.source === 'number' ? p.source : -1,
+    }))
 }
 
 /** Ask the model for an itinerary from the voted ideas and the weather. */
