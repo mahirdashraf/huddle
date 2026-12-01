@@ -1,3 +1,4 @@
+import { isAnonymousUserId } from 'deepspace/worker'
 import type { ActionHandler, ActionResult, ActionTools } from 'deepspace/worker'
 import type { Env } from '../../worker'
 
@@ -91,11 +92,14 @@ function parseWeather(raw: string): WeatherSummary | null {
  *  - further out: the same date last year from Open-Meteo's archive, labeled
  *    as an estimate rather than a forecast.
  */
-const fetchWeather: ActionHandler<Env> = async ({ params, tools }) => {
+const fetchWeather: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
   const plan = await loadPlan(tools, planId)
   if (!plan) return fail('Plan not found')
+  // Actions bypass RBAC, so the lock is enforced here, not just in the UI.
+  if (plan.status === 'locked') return fail('This plan is locked in. Reopen voting to change it.')
 
   const res = await tools.integration<ForecastEntry[]>('openweathermap/forecast', {
     q: plan.city,
@@ -213,11 +217,14 @@ function describeCode(code: number): string {
 }
 
 /** Find real places for the plan's city + vibe and add them as ideas. */
-const suggestPlaces: ActionHandler<Env> = async ({ params, tools }) => {
+const suggestPlaces: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
   const plan = await loadPlan(tools, planId)
   if (!plan) return fail('Plan not found')
+  // Actions bypass RBAC, so the lock is enforced here, not just in the UI.
+  if (plan.status === 'locked') return fail('This plan is locked in. Reopen voting to change it.')
 
   // Search returns pages ("50 things to do in X"), not venues, so the model
   // reads the page text and pulls out specific places, each tied to the page
@@ -307,11 +314,14 @@ function parsePlaces(text: string): ExtractedPlace[] {
 }
 
 /** Ask the model for an itinerary from the voted ideas and the weather. */
-const draftItinerary: ActionHandler<Env> = async ({ params, tools }) => {
+const draftItinerary: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
   const plan = await loadPlan(tools, planId)
   if (!plan) return fail('Plan not found')
+  // Actions bypass RBAC, so the lock is enforced here, not just in the UI.
+  if (plan.status === 'locked') return fail('This plan is locked in. Reopen voting to change it.')
 
   const ideas = await tools.query<IdeaRow>('ideas', { where: { planId } })
   if (!ideas.success) return fail(ideas.error)
@@ -373,6 +383,7 @@ function escapeHtml(text: string): string {
 
 /** Host-only: email the locked plan to everyone who RSVP'd "going". */
 const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId }) => {
+  if (isAnonymousUserId(userId)) return fail('Sign in required')
   const planId = planIdFrom(params)
   if (!planId) return fail('planId is required')
   const got = await tools.get<PlanRow>('plans', planId)
@@ -398,7 +409,7 @@ const sendPlanEmail: ActionHandler<Env> = async ({ params, tools, userId }) => {
     ? `${weather.high}° / ${weather.low}°F, ${weather.conditions?.join(', ')}${weather.source === 'typical' ? ' (estimate from last year)' : ''}`
     : 'No forecast yet'
   const timeWindow = `${plan.startTime || '10:00'} to ${plan.endTime || '21:00'}`
-  const subject = `Huddle: ${plan.title} is locked in (${plan.date})`
+  const subject = `Huddle: ${plan.title} is locked in (${plan.date})`.replace(/[\r\n]+/g, ' ')
   const text = `${plan.title}\n${plan.city} · ${plan.date} · ${timeWindow}\nWeather: ${weatherText}\n\n${plan.itinerary}\n\nSent from Huddle by ${plan.hostName}.`
   const html =
     `<div style="font-family:Arial,sans-serif;max-width:560px;color:#1f2140">` +

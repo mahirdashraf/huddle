@@ -345,7 +345,7 @@ function PlanView({ planId, userId }: { planId: string; userId: string }) {
                           </span>
                         )}
                         {record.data.source === 'search' && <Badge variant="secondary">from web</Badge>}
-                        {record.data.url && (
+                        {/^https?:\/\//i.test(record.data.url) && (
                           <a
                             href={record.data.url}
                             target="_blank"
